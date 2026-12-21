@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#6dd5fa"/>
+      <stop offset="48%" stop-color="#2998e4"/>
+      <stop offset="100%" stop-color="#145da0"/>
+    </linearGradient>
+    <linearGradient id="gloss" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.72"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.06"/>
+    </linearGradient>
+    <linearGradient id="scarfGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#e53935"/>
+      <stop offset="50%" stop-color="#ff5b4f"/>
+      <stop offset="100%" stop-color="#c62828"/>
+    </linearGradient>
+    <linearGradient id="beakGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffd54f"/>
+      <stop offset="100%" stop-color="#f57c00"/>
+    </linearGradient>
+  </defs>
+  <!-- Outer rounded badge with 10% margin -->
+  <rect x="13" y="13" width="102" height="102" rx="24" fill="url(#bgGrad)" stroke="#0f3d6e" stroke-width="4"/>
+  <!-- Inner specular border -->
+  <rect x="16" y="16" width="96" height="96" rx="21" fill="none" stroke="#b9ebff" stroke-opacity="0.65" stroke-width="2"/>
+  <!-- Top glass highlight -->
+  <path d="M18 37 Q18 18 37 18 L91 18 Q110 18 110 37 L110 52 Q64 68 18 52 Z" fill="url(#gloss)"/>
+
+  <!-- Chat bubble tail cue at bottom right -->
+  <path d="M84 96 L98 106 L94 88 Z" fill="#1860a8" stroke="#0f3d6e" stroke-width="2" stroke-linejoin="round"/>
+
+  <!-- Cute retro penguin silhouette -->
+  <!-- Body -->
+  <ellipse cx="64" cy="76" rx="26" ry="27" fill="#1c2738" stroke="#0b1524" stroke-width="3"/>
+  <!-- Flippers -->
+  <ellipse cx="37" cy="76" rx="7" ry="16" transform="rotate(18 37 76)" fill="#1c2738" stroke="#0b1524" stroke-width="2.5"/>
+  <ellipse cx="91" cy="76" rx="7" ry="16" transform="rotate(-18 91 76)" fill="#1c2738" stroke="#0b1524" stroke-width="2.5"/>
+  <!-- Belly -->
+  <ellipse cx="64" cy="80" rx="18" ry="19" fill="#ffffff"/>
+  <!-- Head -->
+  <circle cx="64" cy="49" r="22" fill="#1c2738" stroke="#0b1524" stroke-width="3"/>
+  <!-- White face mask -->
+  <ellipse cx="64" cy="53" rx="16" ry="14" fill="#ffffff"/>
+  <!-- Eyes -->
+  <ellipse cx="56.5" cy="49" rx="3.4" ry="4.6" fill="#0e1726"/>
+  <ellipse cx="71.5" cy="49" rx="3.4" ry="4.6" fill="#0e1726"/>
+  <circle cx="55.5" cy="47.2" r="1.4" fill="#ffffff"/>
+  <circle cx="70.5" cy="47.2" r="1.4" fill="#ffffff"/>
+  <!-- Beak -->
+  <path d="M56 56 Q64 52 72 56 Q64 64 56 56 Z" fill="url(#beakGrad)" stroke="#c25900" stroke-width="1.6" stroke-linejoin="round"/>
+  <!-- Red scarf -->
+  <path d="M41 64 Q64 74 87 64 Q89 70 86 73 Q64 82 42 73 Q39 70 41 64 Z" fill="url(#scarfGrad)" stroke="#8e1616" stroke-width="2"/>
+  <path d="M70 71 L79 71 L83 90 Q76 92 71 89 Z" fill="url(#scarfGrad)" stroke="#8e1616" stroke-width="2" stroke-linejoin="round"/>
+  <!-- Feet -->
+  <ellipse cx="52" cy="100" rx="10" ry="4.5" fill="url(#beakGrad)" stroke="#b35300" stroke-width="1.8"/>
+  <ellipse cx="76" cy="100" rx="10" ry="4.5" fill="url(#beakGrad)" stroke="#b35300" stroke-width="1.8"/>
+</svg>

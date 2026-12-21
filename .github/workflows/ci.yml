@@ -1,0 +1,76 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Node dependencies
+        run: npm ci
+
+      - name: Install Python dependencies
+        run: python -m pip install --upgrade pip && pip install -r requirements.txt zstandard
+
+      - name: Run typecheck, unit tests, and build
+        run: npm run check
+
+      - name: Hygiene check (no personal paths or oversized assets)
+        shell: python {0}
+        run: |
+          import os, re, sys
+          from pathlib import Path
+
+          root = Path(".")
+          skip_dirs = {".git", "node_modules", "__pycache__", "dist", "assets-qq2008-raw", ".venv", "venv"}
+          user_path_rx = re.compile(r"(?i)[A-Z]:(?:\\+|/)Users(?:\\+|/)([A-Za-z0-9._-]+)")
+          secret_rx = re.compile(r"(?:sk-[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{30,}|ghp_[A-Za-z0-9]{30,})")
+          allowed_users = {"demo", "user", "example"}
+          errors = []
+          for dirpath, dirnames, filenames in os.walk(root):
+              dirnames[:] = [d for d in dirnames if d not in skip_dirs]
+              for fn in filenames:
+                  fp = Path(dirpath) / fn
+                  rel = fp.as_posix()
+                  if rel.startswith("assets-processed/") and rel != "assets-processed/assets.json":
+                      continue
+                  if fn in ("package-lock.json", "ci.yml"):
+                      continue
+                  if fp.stat().st_size > 2 * 1024 * 1024:
+                      errors.append(f"Oversized file (>2 MiB): {rel} ({fp.stat().st_size} bytes)")
+                  if rel == "assets-processed/assets.json":
+                      continue
+                  if fp.suffix.lower() in {".py", ".ts", ".js", ".mjs", ".json", ".md", ".css", ".html", ".yml", ".yaml", ".toml"}:
+                      txt = fp.read_text(encoding="utf-8", errors="replace")
+                      for m in user_path_rx.finditer(txt):
+                          if m.group(1).lower() not in allowed_users:
+                              errors.append(f"Personal user path in {rel}: {m.group(0)}")
+                      m = secret_rx.search(txt)
+                      if m:
+                          errors.append(f"Possible secret token in {rel}: {m.group(0)[:12]}...")
+          if errors:
+              print("\n".join(errors), file=sys.stderr)
+              sys.exit(1)
+          print("Hygiene check passed.")

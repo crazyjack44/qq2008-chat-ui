@@ -1,0 +1,42 @@
+# Dependencies & build artifacts
+node_modules/
+dist/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Python virtual environments
+.venv/
+venv/
+env/
+
+# Environment variables & local secrets / runtime state
+.env
+.env.*
+secrets.json
+state.json
+*.bak
+*.log
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+
+# Host agent scratch & local config folders
+.workbuddy/
+.codex/
+.dsh/
+.opencode/
+.gemini/
+.claude/
+
+# Raw & intermediate image assets (track only the build bundle assets.json)
+assets-qq2008-raw/
+assets-processed/*
+!assets-processed/assets.json

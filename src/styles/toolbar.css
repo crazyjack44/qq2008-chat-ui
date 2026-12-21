@@ -1,0 +1,222 @@
+/* ==========================================
+   RIGHT WINDOW: QQ 2008 CHAT WINDOW
+   ========================================== */
+.qq-chat-window {
+  flex: 1;
+  min-width: 0;
+  max-width: 980px;
+}
+
+.qq-chat-window.shaking {
+  animation: qqShake 0.42s ease-in-out;
+}
+
+@keyframes qqShake {
+  0% { transform: translate(0, 0); }
+  12% { transform: translate(-7px, -4px); }
+  25% { transform: translate(7px, 4px); }
+  37% { transform: translate(-6px, 4px); }
+  50% { transform: translate(6px, -4px); }
+  62% { transform: translate(-4px, -2px); }
+  75% { transform: translate(4px, 2px); }
+  88% { transform: translate(-2px, 1px); }
+  100% { transform: translate(0, 0); }
+}
+
+/* Classic Tabs Strip */
+.qq-chat-tabs {
+  flex-shrink: 0;
+  height: 23px;
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  padding: 2px 6px 0 6px;
+}
+
+.qq-chat-tab {
+  height: 20px;
+  padding: 0 11px;
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-radius: 4px 4px 0 0;
+  background: transparent;
+  color: #0e3860;
+  font-size: 12px;
+  font-weight: 400;
+}
+.qq-chat-tab:hover {
+  background: rgba(255, 255, 255, 0.35);
+}
+.qq-chat-tab.active {
+  background: linear-gradient(180deg, #f3fbff 0%, #dcefff 100%);
+  border-color: #3a89c4;
+  color: #092c50;
+  height: 21px;
+  position: relative;
+  top: 1px;
+  z-index: 2;
+}
+
+/* Glossy Action Toolbar (1:1 QQ 2008 5-icon glass bar) */
+.qq-chat-toolbar {
+  flex-shrink: 0;
+  height: 44px;
+  margin: 0 5px;
+  padding: 0 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border: 1px solid #3a89c4;
+  border-bottom: none;
+  border-radius: 3px 3px 0 0;
+  background: linear-gradient(180deg, #c2e7ff 0%, #8ed0fc 18%, #77c2f9 52%, #62b4f4 86%, #56a8eb 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.78);
+  position: relative;
+  z-index: 20;
+  overflow: visible;
+}
+
+.qq-toolbar-left {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  overflow: visible;
+}
+
+.qq-tool-group {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.qq-tool-btn {
+  height: 36px;
+  padding: 0 7px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: #0e2f56;
+  font-size: 12px;
+  font-weight: 400;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.45);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+.qq-tool-btn:hover {
+  border-color: #4f96ce;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.72) 0%, rgba(196, 232, 255, 0.56) 100%);
+  box-shadow: inset 0 1px 0 #ffffff;
+}
+.qq-tool-btn:active {
+  background: linear-gradient(180deg, rgba(164, 214, 248, 0.85) 0%, rgba(220, 242, 255, 0.85) 100%);
+}
+.qq-tool-btn .ico {
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.qq-tool-btn .qq-ui-img {
+  width: 26px;
+  height: 26px;
+  object-fit: contain;
+  display: block;
+}
+
+.qq-tool-caret {
+  height: 36px;
+  padding: 0 4px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  color: #0e2f56;
+  font-size: 12px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.qq-tool-caret:hover {
+  border-color: #4f96ce;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.72) 0%, rgba(196, 232, 255, 0.56) 100%);
+}
+
+.qq-tb-dropdown {
+  position: absolute;
+  top: 38px;
+  left: 0;
+  min-width: 196px;
+  background: #ffffff;
+  border: 1px solid #3583bf;
+  border-radius: 3px;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.24);
+  padding: 3px 0;
+  z-index: 60;
+}
+
+.qq-tb-menu-item {
+  width: 100%;
+  border: none;
+  background: transparent;
+  padding: 6px 12px;
+  text-align: left;
+  color: #163d66;
+  font-size: 12px;
+  display: block;
+  white-space: nowrap;
+}
+.qq-tb-menu-item:hover {
+  background: #e1f1ff;
+}
+
+.qq-toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.qq-mode-chip {
+  font-size: 12px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid #6ea8d6;
+  background: rgba(255, 255, 255, 0.78);
+  color: #114576;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.qq-agy-badge {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: linear-gradient(180deg, #dff4ff 0%, #b4e2fc 100%);
+  border: 1px solid #4e9bd4;
+  color: #0d4a80;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.qq-spin svg {
+  animation: qqSpin 0.9s linear infinite;
+}
+
+@keyframes qqSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.qq-loading-inline {
+  padding: 28px 16px;
+  text-align: center;
+  color: #5b7b99;
+  font-size: 12px;
+}
+

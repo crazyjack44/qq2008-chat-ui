@@ -1,0 +1,28 @@
+[project]
+name = "qq2008-chat-mcp"
+version = "1.3.0"
+description = "Retro QQ 2008 dual-window AI chat MCP App server with pluggable HostAdapters."
+readme = "README.md"
+license = { file = "LICENSE" }
+authors = [{ name = "crazyjack44" }]
+requires-python = ">=3.11"
+dependencies = [
+    "httpx>=0.27,<1",
+]
+
+[project.optional-dependencies]
+deepseek = [
+    "zstandard>=0.23",
+]
+assets = [
+    "Pillow>=10.0",
+    "numpy>=1.26",
+]
+
+[project.urls]
+Homepage = "https://github.com/crazyjack44/qq2008-chat-ui"
+Repository = "https://github.com/crazyjack44/qq2008-chat-ui"
+Issues = "https://github.com/crazyjack44/qq2008-chat-ui/issues"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,0 +1,12 @@
+{
+  "name": "qq2008-chat",
+  "displayName": "QQ 2008",
+  "version": "1.3.0",
+  "description": "Retro QQ 2008 dual-window AI chat workspace MCP App supporting Antigravity, Codex, OpenCode, WorkBuddy, DeepSeek Harness, and standalone Web mode.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "打开 QQ 2008 聊天界面",
+    "在 QQ 2008 中新建一个项目分组和 AI 好友对话",
+    "检查 QQ 2008 的大模型配置状态"
+  ]
+}

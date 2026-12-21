@@ -1,0 +1,167 @@
+/* Emoji Popover */
+.qq-emoji-popover {
+  position: absolute;
+  bottom: 36px;
+  left: 28px;
+  width: 244px;
+  padding: 6px;
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 3px;
+  background: #ffffff;
+  border: 1px solid #3583bf;
+  border-radius: 4px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
+  z-index: 40;
+}
+.qq-emoji-btn {
+  width: 26px;
+  height: 26px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  font-size: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+.qq-emoji-btn:hover {
+  background: #e5f3ff;
+  border-color: #82b8e2;
+}
+
+/* Composer */
+.qq-composer-wrap {
+  flex-shrink: 0;
+  height: 110px;
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+}
+
+.qq-composer {
+  flex: 1;
+  width: 100%;
+  border: none;
+  outline: none;
+  resize: none;
+  padding: 8px 10px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: #161d24;
+  background: #ffffff;
+}
+.qq-composer::placeholder {
+  color: #96a4b3;
+}
+
+/* Chat Bottom Footer */
+.qq-chat-footer {
+  flex-shrink: 0;
+  height: 36px;
+  padding: 0 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: linear-gradient(180deg, #ebf6ff 0%, #cde8fb 55%, #b8ddf9 100%);
+  border-top: 1px solid #8fc0e6;
+  position: relative;
+}
+
+.qq-send-hint {
+  color: #365f86;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.qq-footer-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+}
+
+.qq-xp-btn {
+  height: 24px;
+  padding: 0 14px;
+  border: 1px solid #3c7fb1;
+  border-radius: 3px;
+  background: linear-gradient(180deg, #f9fcff 0%, #dbeefd 48%, #bddff9 52%, #d2ebfd 100%);
+  color: #0e3860;
+  font-size: 12px;
+  font-weight: 400;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+.qq-xp-btn:hover {
+  border-color: #246da5;
+  background: linear-gradient(180deg, #ffffff 0%, #e5f4ff 48%, #c7e6fc 52%, #dcf0ff 100%);
+}
+.qq-xp-btn.primary {
+  border-color: #1f6ca6;
+  background: linear-gradient(180deg, #7bd0fb 0%, #44aaef 48%, #288cd6 52%, #47acef 100%);
+  color: #ffffff;
+  text-shadow: 0 1px 1px rgba(9, 48, 86, 0.65);
+}
+.qq-xp-btn.primary:hover {
+  background: linear-gradient(180deg, #98ddfd 0%, #57b9f5 48%, #349ae3 52%, #59b9f6 100%);
+}
+.qq-xp-btn.danger {
+  border-color: #b43c3c;
+  background: linear-gradient(180deg, #ff9d8f 0%, #e65442 48%, #c73220 52%, #df4b39 100%);
+  color: #ffffff;
+  text-shadow: 0 1px 1px rgba(80, 12, 6, 0.65);
+}
+.qq-xp-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.qq-send-split {
+  display: inline-flex;
+  align-items: stretch;
+  position: relative;
+}
+.qq-send-split .send-main {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+  padding: 0 13px;
+}
+.qq-send-split .send-arrow {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  border-left: 1px solid rgba(255, 255, 255, 0.45);
+  padding: 0 6px;
+}
+
+.qq-send-menu {
+  position: absolute;
+  bottom: 29px;
+  right: 0;
+  min-width: 170px;
+  background: #ffffff;
+  border: 1px solid #3583bf;
+  border-radius: 3px;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.25);
+  padding: 3px 0;
+  z-index: 40;
+}
+.qq-send-menu-item {
+  width: 100%;
+  border: none;
+  background: transparent;
+  padding: 6px 12px;
+  text-align: left;
+  color: #163d66;
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.qq-send-menu-item:hover {
+  background: #e1f1ff;
+}
+

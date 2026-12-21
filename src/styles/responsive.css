@@ -1,0 +1,75 @@
+/* Responsive Breakpoints */
+.qq-show-close { display: none; }
+@media (max-width: 980px) {
+  .qq-show-col, .qq-show-star { display: none; }
+  .qq-show-close { display: inline-block; }
+  .qq-chat-body { position: relative; }
+  .qq-chat-body .qq-show-col.overlay {
+    display: flex;
+    position: absolute;
+    z-index: 50;
+    inset: 0 0 0 auto;
+    width: min(255px, 90%);
+    box-shadow: -4px 0 10px #1b58954d;
+    background: #e4f4ff;
+  }
+}
+
+@media (max-width: 900px) {
+  .qq-toolbar-left {
+    padding: 2px 6px;
+    border-radius: 7px;
+    border: 1px solid #4c8cd4;
+    background: linear-gradient(180deg, #e1f1ff 0%, #a5d0fc 52%, #85bbf8 100%);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+    gap: 1px;
+  }
+  .qq-tool-label {
+    display: none;
+  }
+  .qq-tool-btn {
+    padding: 0 4px;
+    height: 30px;
+  }
+  .qq-tool-caret {
+    height: 30px;
+    padding: 0 2px;
+  }
+  .qq-tb-dropdown {
+    top: 34px;
+  }
+}
+
+@media (max-width: 760px) {
+  .qq-desktop {
+    padding: 6px;
+    gap: 6px;
+  }
+  .qq-mobile-tabs {
+    display: flex;
+  }
+  .qq-workspace {
+    gap: 0;
+  }
+  .qq-main-panel,
+  .qq-chat-window {
+    width: 100%;
+    max-width: none;
+  }
+  .qq-workspace[data-mobile-view="list"] .qq-chat-window {
+    display: none;
+  }
+  .qq-workspace[data-mobile-view="chat"] .qq-main-panel {
+    display: none;
+  }
+  .qq-stats-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .qq-persona-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.qq-chat-tabs { overflow-x: auto; scrollbar-width: none; }
+.qq-chat-tabs::-webkit-scrollbar { display: none; }
+.qq-chat-tab { flex-shrink: 0; }

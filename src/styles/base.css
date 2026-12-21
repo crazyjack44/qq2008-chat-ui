@@ -1,0 +1,260 @@
+/* QQ 2008 Desktop Classic Skin - 1:1 Retro Recreation */
+
+:root {
+  --desktop-bg: #242933;
+  --win-border: #185b92;
+  --win-inner: rgba(255, 255, 255, 0.72);
+  --sky-top: #65c6f7;
+  --sky-mid: #3aa5ee;
+  --sky-low: #6ec6f5;
+  --sky-deep: #2482cb;
+  --pane-border: #4e9ed4;
+  --text-dark: #103863;
+  --text-body: #1c242e;
+  --text-muted: #667587;
+  --qq-green: #008040;
+  --qq-blue: #0066cc;
+  --qq-vip: #dc1414;
+  --qq-classic-font: "SimSun", "宋体", "NSimSun", "新宋体", "Songti SC", "STSong", "Noto Serif CJK SC", serif;
+  --chat-font-size: 14px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 22% 18%, rgba(74, 128, 178, 0.22), transparent 46%),
+    radial-gradient(circle at 82% 80%, rgba(45, 92, 138, 0.18), transparent 48%),
+    linear-gradient(180deg, #272d38 0%, #1f242e 100%);
+  color: var(--text-body);
+  font-family: "SimSun", "宋体", "NSimSun", "新宋体", "Songti SC", "STSong", "Noto Serif CJK SC", serif;
+  font-size: 12px;
+  line-height: 1.45;
+  -webkit-font-smoothing: none;
+  text-rendering: optimizeSpeed;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+  font-size: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+/* Preserve the original Windows type in embedded views and form controls. */
+#app, #app .qq-desktop, #app .qq-messages, #app .qq-composer, #app .qq-modal {
+  font-family: var(--qq-classic-font);
+}
+#app {
+  font-size: 12px;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  width: 100%;
+  height: 100%;
+}
+
+.qq-loading {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #cbe9ff;
+  font-size: 14px;
+  letter-spacing: 0.5px;
+}
+
+/* Custom classic scrollbars */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track {
+  background: #edf5fc;
+  border-left: 1px solid #d2e4f4;
+}
+::-webkit-scrollbar-thumb {
+  background: linear-gradient(90deg, #d7ecfc 0%, #a5d3f5 50%, #c8e5fb 100%);
+  border: 1px solid #75b0df;
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(90deg, #bfe2fc 0%, #86c2f0 50%, #aed8f8 100%);
+}
+
+/* Desktop Container */
+.qq-desktop {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: 12px 14px;
+  gap: 12px;
+  overflow: hidden;
+  position: relative;
+}
+
+.qq-workspace {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  gap: 16px;
+}
+
+/* Mobile / Narrow Aux Pane Switcher */
+.qq-mobile-tabs {
+  display: none;
+  flex-shrink: 0;
+  gap: 6px;
+  background: linear-gradient(180deg, #57bbf2 0%, #349ee8 100%);
+  padding: 4px 6px;
+  border: 1px solid var(--win-border);
+  border-radius: 5px;
+}
+.qq-mobile-tab {
+  flex: 1;
+  height: 28px;
+  border: 1px solid #2b7bb8;
+  border-radius: 4px;
+  background: linear-gradient(180deg, #eef8ff 0%, #c2e4fb 100%);
+  color: #124878;
+  font-weight: 700;
+}
+.qq-mobile-tab.active {
+  background: linear-gradient(180deg, #fffdf0 0%, #ffe699 100%);
+  border-color: #c89128;
+  color: #5c3a00;
+}
+
+/* Shared Glossy QQ 2008 Window Shell */
+.qq-window {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-radius: 8px 8px 4px 4px;
+  border: 1px solid var(--win-border);
+  background: linear-gradient(
+    180deg,
+    #66c9f9 0%,
+    #35a2ec 7%,
+    #6ac5f5 24%,
+    #88d3fa 56%,
+    #52b6ef 86%,
+    #379be0 100%
+  );
+  box-shadow:
+    inset 0 1px 0 var(--win-inner),
+    inset 1px 0 0 rgba(255, 255, 255, 0.45),
+    inset -1px 0 0 rgba(255, 255, 255, 0.35),
+    0 12px 30px rgba(0, 0, 0, 0.48),
+    0 2px 6px rgba(0, 0, 0, 0.35);
+  overflow: hidden;
+  position: relative;
+}
+
+/* Glass specular sheen on titlebar */
+.qq-titlebar {
+  flex-shrink: 0;
+  height: 27px;
+  padding: 0 6px 0 9px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  background:
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.56) 0%,
+      rgba(255, 255, 255, 0.22) 48%,
+      rgba(14, 108, 184, 0.14) 52%,
+      rgba(8, 86, 152, 0.2) 100%
+    );
+  color: #ffffff;
+  user-select: none;
+}
+
+.qq-title-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-weight: 700;
+  font-size: 12px;
+  text-shadow: 0 1px 2px rgba(8, 52, 96, 0.78);
+}
+
+.qq-title-text {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.qq-title-icon {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.qq-title-avatar {
+  width: 16px;
+  height: 16px;
+  border-radius: 2px;
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.qq-win-btns {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.qq-win-btn {
+  width: 22px;
+  height: 17px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(16, 72, 118, 0.65);
+  border-radius: 3px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.58) 0%, rgba(72, 166, 232, 0.58) 52%, rgba(34, 124, 198, 0.78) 100%);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.5);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65);
+}
+
+.qq-win-btn:hover {
+  background: linear-gradient(180deg, #b8e8ff 0%, #4cb2f5 52%, #2484cc 100%);
+}
+
+.qq-win-btn.close:hover {
+  background: linear-gradient(180deg, #ffa08f 0%, #e44a35 52%, #b82211 100%);
+  border-color: #7c180e;
+}
+
+
+#app [hidden] { display: none; }
