@@ -13,6 +13,16 @@
 
 ---
 
+## 界面预览
+
+![QQ 2008 双窗口主界面](docs/screenshots/workspace.png)
+
+| 经典头像与像素 QQ 秀定制 | 系统设置与多模型接口配置 |
+| :---: | :---: |
+| ![经典头像与像素 QQ 秀定制](docs/screenshots/avatar-qqshow-editor.png) | ![系统设置与多模型接口配置](docs/screenshots/system-settings.png) |
+
+---
+
 ## 特性亮点
 
 - **经典双窗口还原**：Windows XP 宋体（`SimSun` / `Songti SC` / `Noto Serif CJK SC`）、经典 96 款怀旧头像、10 枚光泽工具栏图标与 15 款像素风 QQ 秀。
@@ -219,6 +229,7 @@ python scripts/prepare_assets.py --raw-dir ./assets-qq2008-raw --out-dir ./asset
 ```text
 qq2008-chat-ui/
 ├── assets-processed/assets.json   # 构建所需内联 WebP/PNG 资源包
+├── docs/screenshots/              # README 界面预览截图
 ├── plugin/                        # Antigravity 插件模板（plugin.json / mcp_config.json / logo.svg）
 ├── scripts/
 │   ├── run_python.mjs             # 跨平台 Python 启动包装器
