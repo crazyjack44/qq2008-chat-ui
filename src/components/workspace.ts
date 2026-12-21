@@ -269,9 +269,13 @@ export function render() {
 
             <!-- MIDDLE SPLITTER TOOLBAR: MODEL SELECTOR & CHAT OPTIONS -->
             <div class="qq-splitter-bar">
-              <button type="button" class="qq-split-icon-btn" title="切换字号 (${state.settings.fontSize})" data-action="cycle-font">A</button>
-              <button type="button" class="qq-split-icon-btn" title="插入表情" id="btn-toggle-emoji" data-tb-menu="emoji">☺</button>
-              <button type="button" class="qq-split-icon-btn" title="发送窗口抖动！" id="btn-nudge">⚡</button>
+              <button type="button" class="qq-split-icon-btn" title="切换字号 (${state.settings.fontSize})" data-action="cycle-font">${uiIconImg('ui_fmt_font', '字体', 'qq-fmt-icon') || 'A'}</button>
+              <button type="button" class="qq-split-icon-btn" title="插入表情" id="btn-toggle-emoji" data-tb-menu="emoji">${uiIconImg('ui_fmt_emoji', '表情', 'qq-fmt-icon') || '☺'}</button>
+              <button type="button" class="qq-split-icon-btn" title="魔法角色 / 快捷提示词" data-action="open-personas">${uiIconImg('ui_fmt_magic', '魔法角色', 'qq-fmt-icon') || '★'}</button>
+              <button type="button" class="qq-split-icon-btn" title="发送窗口抖动！" id="btn-nudge">${uiIconImg('ui_fmt_nudge', '窗口抖动', 'qq-fmt-icon') || '⚡'}</button>
+              <span class="qq-split-sep"></span>
+              <button type="button" class="qq-split-icon-btn" title="导入文件 / 对话记录" data-action="open-import">${uiIconImg('ui_fmt_image', '导入文件', 'qq-fmt-icon') || '🖼'}</button>
+              <button type="button" class="qq-split-icon-btn" title="插入代码块模板" data-action="insert-codeblock">${uiIconImg('ui_fmt_capture', '插入代码块', 'qq-fmt-icon') || '✂'}</button>
               <span class="qq-split-sep"></span>
 
               <select class="qq-xp-select" id="split-provider" title="选择大模型服务商">
@@ -300,7 +304,10 @@ export function render() {
               </button>
 
               <span class="qq-split-spacer"></span>
-              <button type="button" class="qq-split-text-btn" data-action="export-conv">消息记录</button>
+              <button type="button" class="qq-split-icon-btn${state.settings.soundEnabled ? ' active' : ''}" title="切换提示音（${state.settings.soundEnabled ? '已开启' : '已关闭'}）" data-action="toggle-sound">${uiIconImg('ui_fmt_music', '提示音', 'qq-fmt-icon') || '♪'}</button>
+              <button type="button" class="qq-split-icon-btn" title="系统设置与模型配置" data-action="open-settings">${uiIconImg('ui_fmt_bell', '系统设置', 'qq-fmt-icon') || '🔔'}</button>
+              <button type="button" class="qq-split-icon-btn" title="模型升级与能力中心" data-action="open-upgrade">${uiIconImg('ui_fmt_gift', '模型升级', 'qq-fmt-icon') || '🎁'}</button>
+              <button type="button" class="qq-split-text-btn qq-split-history-btn" data-action="export-conv" title="查看与导出聊天记录">${uiIconImg('ui_fmt_history', '聊天记录', 'qq-fmt-icon')}<span>聊天记录</span></button>
               <button type="button" class="qq-split-text-btn" data-action="toggle-show" title="展开/收起右侧形象栏">${ui.showPanelOpen ? '»' : '«'}</button>
 
               <div data-popup="emoji" hidden class="qq-emoji-popover" id="qq-emoji-popover">

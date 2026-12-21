@@ -187,6 +187,20 @@ export function bindEvents(render: () => void) {
         render();
       } else if (action === 'cancel-stream') {
         await cancelStream(render);
+      } else if (action === 'insert-codeblock') {
+        const cur = getSelectedConv();
+        const ta = document.getElementById('qq-composer') as HTMLTextAreaElement | null;
+        if (cur && ta && !ta.readOnly) {
+          const start = ta.selectionStart ?? ta.value.length;
+          const end = ta.selectionEnd ?? ta.value.length;
+          const selected = ta.value.slice(start, end);
+          const snippet = selected ? `\`\`\`\n${selected}\n\`\`\`` : `\`\`\`\n\n\`\`\``;
+          ta.value = ta.value.slice(0, start) + snippet + ta.value.slice(end);
+          const cursorPos = selected ? start + snippet.length : start + 4;
+          ta.setSelectionRange(cursorPos, cursorPos);
+          saveDraft(cur.id, ta.value, cursorPos);
+          ta.focus();
+        }
       }
     };
   });

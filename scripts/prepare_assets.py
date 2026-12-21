@@ -27,6 +27,19 @@ LEGACY_ALIASES = {
     "avatar_friend_6": "qq_animal_02",
 }
 
+FORMAT_BAR_ICONS = (
+    "ui_fmt_font",
+    "ui_fmt_emoji",
+    "ui_fmt_magic",
+    "ui_fmt_nudge",
+    "ui_fmt_image",
+    "ui_fmt_capture",
+    "ui_fmt_music",
+    "ui_fmt_bell",
+    "ui_fmt_gift",
+    "ui_fmt_history",
+)
+
 
 def resize_premultiplied_rgba(im: Image.Image, target_size: tuple[int, int]) -> Image.Image:
     """Resize RGBA using premultiplied alpha to avoid dark/colored fringes."""
@@ -414,6 +427,12 @@ def main():
         else:
             raise RuntimeError(f"Missing {raw_ui_dir / (tb_key + '.png')} and no --toolbar-ref / QQ2008_TOOLBAR_REF provided.")
 
+    for fmt_key in FORMAT_BAR_ICONS:
+        fmt_prebuilt = _load_prebuilt_icon(fmt_key)
+        if fmt_prebuilt is None:
+            raise RuntimeError(f"Missing format bar icon: {raw_ui_dir / (fmt_key + '.png')}")
+        extracted_icons[fmt_key] = fmt_prebuilt
+
     for key, rgba in extracted_icons.items():
         rgba.save(out_dir / f"{key}.png", format="PNG")
         data_url, nbytes = encode_webp_data_url(rgba, quality=94)
@@ -424,7 +443,7 @@ def main():
     json_path = out_dir / "assets.json"
     raw = json.dumps(assets, ensure_ascii=False)
     json_path.write_text(raw, encoding="utf-8")
-    print(f"SUMMARY: {len(qqshow_files)} qqshows={portrait_bytes/1024:.1f} KiB, 96 avatars={avatar_bytes/1024:.1f} KiB, 10 icons={icon_bytes/1024:.1f} KiB")
+    print(f"SUMMARY: {len(qqshow_files)} qqshows={portrait_bytes/1024:.1f} KiB, 96 avatars={avatar_bytes/1024:.1f} KiB, {len(extracted_icons)} icons={icon_bytes/1024:.1f} KiB")
     print(f"TOTAL keys={len(assets)}, assets.json={len(raw.encode('utf-8')) / 1024:.1f} KiB")
 
     if preview_out is not None and im_strip is not None and im_tb is not None:
