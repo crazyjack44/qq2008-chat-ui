@@ -10,6 +10,15 @@ NATIVE_PROVIDER_KINDS = ("antigravity", "codex", "opencode", "workbuddy", "deeps
 NATIVE_BRIDGE_KINDS = ("codex", "opencode", "workbuddy", "deepseek")
 
 
+def path_basename(raw: str) -> str:
+    """Return the last path segment across both POSIX (`/`) and Windows (`\\`) paths."""
+    cleaned = str(raw or "").strip().replace("\\", "/").rstrip("/")
+    if not cleaned:
+        return ""
+    part = cleaned.rsplit("/", 1)[-1]
+    return part or cleaned
+
+
 class HostAdapter:
     """Base contract implemented by every host platform adapter."""
 

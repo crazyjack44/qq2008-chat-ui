@@ -18,7 +18,7 @@ import subprocess
 import sys
 from typing import Any
 
-from . import HostAdapter
+from . import HostAdapter, path_basename
 from .acp_client import acp_session, extract_acp_text
 
 SYS_REMINDER_RE = re.compile(r"<system-reminder\b[^>]*>.*?</system-reminder>", re.S | re.I)
@@ -674,7 +674,7 @@ def _build_catalog_internal(home: Path | None = None) -> tuple[dict[str, Any], d
                     continue
                 ws_by_id[str(wid)] = {
                     "id": str(wid),
-                    "name": wtitle or Path(wpath).name or wpath,
+                    "name": wtitle or path_basename(wpath) or wpath,
                     "paths": [wpath],
                     "threads": [],
                     "_latest": 0.0,
@@ -698,7 +698,7 @@ def _build_catalog_internal(home: Path | None = None) -> tuple[dict[str, Any], d
                 by_ws_id[preferred_id] = existing
             return existing
         pid = preferred_id or ("dsh_" + hashlib.sha1(norm_key.encode("utf-8")).hexdigest()[:12])
-        name = label or Path(primary).name or primary
+        name = label or path_basename(primary) or primary
         entry: dict[str, Any] = {
             "id": pid,
             "name": name,

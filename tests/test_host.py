@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "server"))
+from adapters import path_basename
 import codex_bridge as bridge
 import mcp_server as mcp
 
@@ -91,6 +92,12 @@ class CodexTests(unittest.TestCase):
         self.assertEqual(job.status, "done")
         self.assertEqual(job.content, "ab")
         self.assertEqual(server.store.get_conversation_with_messages(conv["id"])["messages"][-1]["content"], "ab")
+
+    def test_path_basename_handles_windows_and_posix_paths(self):
+        self.assertEqual(path_basename(r"C:\demo\proj"), "proj")
+        self.assertEqual(path_basename(r"C:\demo\app\\"), "app")
+        self.assertEqual(path_basename("/home/demo/repo/"), "repo")
+        self.assertEqual(path_basename("/"), "")
 
 
 if __name__ == "__main__":

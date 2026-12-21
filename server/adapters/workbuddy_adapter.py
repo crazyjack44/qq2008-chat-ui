@@ -14,7 +14,7 @@ import re
 import shutil
 from typing import Any
 
-from . import HostAdapter
+from . import HostAdapter, path_basename
 from .acp_client import acp_session, extract_acp_text, supports_session_delete
 
 USER_QUERY_RE = re.compile(r"<user_query>(.*?)</user_query>", re.S | re.I)
@@ -348,7 +348,7 @@ def _build_catalog_internal(home: Path | None = None) -> tuple[dict[str, Any], d
                 by_space_id[preferred_id] = existing
             return existing
         pid = preferred_id or ("wb_" + hashlib.sha1(norm_key.encode("utf-8")).hexdigest()[:12])
-        name = label or Path(primary).name or primary
+        name = label or path_basename(primary) or primary
         entry: dict[str, Any] = {
             "id": pid,
             "name": name,

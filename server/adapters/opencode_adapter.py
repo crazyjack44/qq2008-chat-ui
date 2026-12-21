@@ -21,7 +21,7 @@ from urllib.parse import quote
 import urllib.error
 import urllib.request
 
-from . import HostAdapter
+from . import HostAdapter, path_basename
 from .acp_client import acp_session, extract_acp_text
 
 FLAGS = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -237,7 +237,7 @@ def build_catalog(client: OpenCodeApiClient) -> dict[str, Any]:
         paths = [x for x in [canonical, *sandboxes] if x]
         if not paths:
             continue
-        name = str(p.get("name") or "").strip() or Path(paths[0]).name or paths[0]
+        name = str(p.get("name") or "").strip() or path_basename(paths[0]) or paths[0]
         entry = {
             "id": pid,
             "name": name,
