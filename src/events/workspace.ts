@@ -1,3 +1,4 @@
+import { recipient, jobsDialog, historyDialog, memoryDialog, teamDialog, topicDialog } from '../services/discussion';
 import { bindMenus, closeMenus } from '../components/menus';
 import { renderTreeContent } from '../components/friends';
 import { bindMessageClicks } from './messages';
@@ -48,6 +49,10 @@ export function bindEvents(render: () => void) {
   });
 
   const searchInput = document.getElementById('qq-search-input') as HTMLInputElement | null;
+  searchInput?.addEventListener('keydown',e=>{
+    const c=getSelectedConv();
+    if(c && state?.hostMeta?.chatV2 && e.key==='Enter' && !e.isComposing)historyDialog(c,render,true);
+  });
   searchInput?.addEventListener('input', () => {
     ui.searchQuery = searchInput.value;
     document.getElementById('qq-search-clear')!.hidden = !ui.searchQuery;
@@ -94,6 +99,24 @@ export function bindEvents(render: () => void) {
       ev.stopPropagation();
       closeMenus();
       const action = el.getAttribute('data-action');
+      if (action==='jobs')return jobsDialog(render);
+      if (action==='hide-thread') {
+        const cur=getSelectedConv();
+        if(!cur)return;
+        const res=await callTool<{state:QQState}>('qq_workspace',{action:'hide',conversationId:cur.id,value:true});
+        applyNewState(res.state);
+        render();
+        showToast('已隐藏，可在「任务」中恢复');
+        return;
+      }
+      if (['invite','team-settings','memory','history','topic'].includes(action || '')) {
+        const c=getSelectedConv();
+        if (!c) return showToast('请先选择好友或话题。');
+        if (action==='memory') return memoryDialog(c,render);
+        if (action==='topic') return topicDialog(c,render);
+        if (action==='history') return historyDialog(c,render);
+        return teamDialog(c,render,action==='team-settings');
+      }
       if (action === 'close-modal') {
         ui.activeModal = null;
         ui.testResult = null;
@@ -150,6 +173,7 @@ export function bindEvents(render: () => void) {
           ui.groupChats.add(cur.id);
         } else {
           ui.groupChats.delete(cur.id);
+          ui.invites.delete(cur.id);
         }
         render();
         document.getElementById('qq-composer')?.focus();
@@ -183,15 +207,17 @@ export function bindEvents(render: () => void) {
         render();
       } else if (action === 'clear-conv') {
         const cur = getSelectedConv();
-        if (!cur) return;
+        if (!cur || !confirm(cur.hostThreadId ? '仅清除 QQ 本地续聊？宿主原始记录将保留。' : `确认清空「${cur.name}」的 ${cur.messageCount||0} 条聊天记录？无法撤销。`)) return;
+        if(ui.streams.has(cur.id)||ui.pending.has(cur.id))return showToast('请先停止任务。');
         const res = await callTool<{ state: QQState }>('qq_save_conversation', {
           action: 'clear',
           conversationId: cur.id,
         });
         applyNewState(res.state);
         loadedMessages.set(cur.id, []);
+        if(cur.hostThreadId)void loadConversation(render,cur.id,false);
         ui.localNotices = ui.localNotices.filter((n) => n.convId !== cur.id);
-        showToast('已清空当前对话记录');
+        showToast(cur.hostThreadId?'已清除 QQ 本地续聊':'已清空当前对话记录');
         render();
       } else if (action === 'export-conv') {
         const cur = getSelectedConv();
@@ -230,10 +256,30 @@ export function bindEvents(render: () => void) {
   }
 
   const conv = getSelectedConv();
+  const route=document.querySelector<HTMLSelectElement>('#qq-route');
+  if (route && conv) {
+    route.onchange=()=>{
+      if(route.value)ui.targets.set(conv.id,route.value);else ui.targets.delete(conv.id);
+      render();
+      document.getElementById('qq-composer')?.focus();
+    };
+    document.querySelectorAll<HTMLButtonElement>('[data-mention]').forEach(button=>{
+      button.onclick=()=>{route.value=button.dataset.mention!;route.dispatchEvent(new Event('change'))};
+    });
+  }
   const splitProv = document.getElementById('split-provider') as HTMLSelectElement | null;
   splitProv?.addEventListener('change', async () => {
     if (!conv) return;
     const pid = splitProv.value;
+    if(conv.team && pid !== 'deepseek') {
+      splitProv.value=conv.providerId;
+      showToast('固定群仅支持 DeepSeek Harness。');
+      render();
+      return;
+    }
+    if(state?.hostMeta?.chatV2 && conv.multiTurn && conv.messageCount && pid!==conv.providerId && !confirm('切换服务后，后续请求会将本话题上下文和已保存的记忆交给新服务。继续吗？')){
+      render();return;
+    }
     const p = getProvider(pid);
     const nextModel = p?.defaultModel || conv.model;
     try {
@@ -336,6 +382,12 @@ export function bindEvents(render: () => void) {
   const composer = document.getElementById('qq-composer') as HTMLTextAreaElement | null;
   composer?.addEventListener('input', () => {
     if (conv) saveDraft(conv.id, composer.value, composer.selectionStart, composer.selectionEnd);
+    if (conv?.team && route && !route.disabled) {
+      const {target,error} = recipient(conv,composer.value);
+      if (error) route.selectedIndex = -1;
+      else route.value = target || '';
+      route.title = error || '由群主转交';
+    }
   });
   composer?.addEventListener('keydown', (ev) => {
     if (ev.isComposing) return;
@@ -351,12 +403,10 @@ export function bindEvents(render: () => void) {
   document.getElementById('btn-send-msg')?.addEventListener('click', () => void handleSend(render));
   document.getElementById('btn-close-clear')?.addEventListener('click', () => {
     if (!conv || ui.pendingSend?.id === conv.id) return;
-    ui.drafts.delete(conv.id);
-    const ta = document.getElementById('qq-composer') as HTMLTextAreaElement | null;
-    if (ta) {
-      ta.value = '';
-      ta.focus();
-    }
+    ui.mobileView='list';
+    ui.listMode='friends';
+    render();
+    document.getElementById('qq-search-input')?.focus();
   });
   document.querySelectorAll<HTMLElement>('[data-set-sendkey]').forEach((btn) => {
     btn.onclick = async (ev) => {

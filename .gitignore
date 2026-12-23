@@ -18,6 +18,8 @@ env/
 .env.*
 secrets.json
 state.json
+state.pre-sqlite.json
+chat.sqlite3*
 *.bak
 *.log
 

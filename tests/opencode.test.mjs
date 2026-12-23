@@ -87,7 +87,7 @@ test('OpenCode 宿主通过通用 HostAdapter 接口展示项目、打开会话�
   assert.equal($('#split-temp').hidden, true);
   assert.equal($('[data-imp-open=antigravity]'), null);
   assert.equal(w.document.querySelectorAll('#qq-tree-list .qq-group-row').length, 2);
-  assert.equal($('.qq-group-title').textContent, '默认项目(3/3)');
+  assert.equal($('.qq-group-title').textContent, '默认项目(3)');
   assert.ok($('[data-host-thread=ses_1]'));
   assert.equal($('[data-codex-thread]'), null);
 

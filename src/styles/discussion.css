@@ -1,0 +1,232 @@
+.qq-views {
+  display: flex;
+  border-bottom: 1px solid #91bddb;
+  background: linear-gradient(#fbfeff, #d8ecff);
+}
+.qq-views button {
+  flex: 1;
+  border: 0;
+  border-right: 1px solid #bbd3eb;
+  background: none;
+  color: #13477a;
+  padding: 5px 0;
+}
+.qq-views button[aria-pressed='true'],
+.qq-views button:hover {
+  background: linear-gradient(#fffdeb, #ffdc7f);
+  color: #5e4006;
+  font-weight: bold;
+}
+.qq-unread {
+  padding: 0 5px;
+  font-size: 11px;
+  background: #c6311b;
+  color: white;
+  border-radius: 9px;
+}
+.qq-directory,
+.qq-topics {
+  color: #275685;
+  background: #e1f1ff;
+  padding: 3px 6px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.qq-directory {
+  max-width: 42%;
+}
+.qq-topics {
+  cursor: pointer;
+}
+.qq-team-members {
+  padding: 8px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  color: #224878;
+}
+.qq-team-members p {
+  white-space: pre-wrap;
+}
+.qq-team-members button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: #f1f8ff;
+  border: 1px solid #b8daf6;
+  border-radius: 3px;
+  width: 100%;
+  padding: 6px;
+  text-align: left;
+  color: #114676;
+  margin: 5px 0;
+}
+.qq-team-members button:hover {
+  background: #fff3cb;
+}
+.qq-team-members img {
+  width: 30px;
+  height: 30px;
+  border-radius: 3px;
+}
+.qq-team-members span {
+  min-width: 0;
+}
+.qq-team-members small {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #496889;
+}
+.qq-team-members [data-agent-status] {
+  color: #156631;
+}
+.qq-msg-more {
+  background: none;
+  border: 0;
+  color: #336b9a;
+  padding: 0 6px;
+  letter-spacing: 1px;
+}
+.qq-msg-more:hover {
+  background: #e4f3ff;
+}
+#preview-context .qq-fragment {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 8px;
+  background: white;
+}
+.qq-chat-window .qq-chat-tab {
+  padding-inline: 8px;
+}
+.qq-chat-left > div.qq-directory {
+  max-width: none;
+}
+#qq-route {
+  max-width: 50%;
+  color: #124578;
+  background: #fff;
+  border: 1px solid #83b8d9;
+}
+#qq-discussion {
+  position: fixed;
+  inset: 0;
+  max-width: min(520px, 95vw);
+  padding: 0 0 6px;
+  margin: auto;
+  z-index: 150;
+  line-height: 1.55;
+}
+#qq-discussion::backdrop {
+  background: #12305766;
+}
+#qq-discussion .qq-titlebar {
+  padding: 6px 10px;
+  color: #113b64;
+}
+#qq-discussion .qq-modal-body {
+  border-radius: 3px;
+}
+#qq-discussion input:not([type='checkbox']),
+#qq-discussion textarea,
+#qq-discussion select {
+  border: 1px solid #74a3cb;
+  border-radius: 3px;
+  padding: 5px;
+  color: #153857;
+  background: white;
+  min-width: 0;
+  width: 100%;
+  margin: 4px 0 9px;
+}
+#qq-discussion textarea {
+  min-height: 62px;
+  resize: vertical;
+  display: block;
+}
+.qq-command {
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin: 10px 0 4px;
+}
+.qq-command button {
+  padding: 4px 10px;
+  color: #0a365a;
+  background: linear-gradient(white, #cee4fc);
+  border: 1px solid #679dc9;
+  border-radius: 4px;
+}
+.qq-command button.primary {
+  font-weight: bold;
+  background: linear-gradient(#fcfbdd, #ffda7a);
+  border-color: #c19032;
+}
+.qq-command button:hover {
+  border-color: #0056ab;
+}
+.qq-choices {
+  max-height: 176px;
+  overflow: auto;
+  border: 1px solid #bcdaf0;
+  background: white;
+  margin: 6px 0;
+}
+.qq-person {
+  padding: 6px;
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  overflow-wrap: anywhere;
+}
+.qq-person b {
+  white-space: nowrap;
+}
+.qq-person small {
+  color: #456284;
+}
+.qq-person:hover,
+.qq-hit:hover {
+  background: #e6f4ff;
+}
+.qq-hit {
+  display: block;
+  width: 100%;
+  background: white;
+  color: #123963;
+  border: 0;
+  border-bottom: 1px solid #bcdaf0;
+  text-align: left;
+  padding: 6px;
+}
+.qq-hit span {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.qq-fragment p,
+.qq-sample {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.qq-fragment p:last-child {
+  background: #fff2bc;
+  padding: 6px;
+}
+.qq-failure {
+  color: #ae2600;
+}
+
+.qq-local-start::before {
+  content: '从这里开始为 QQ 本地续聊';
+  display: block;
+  border-top: 1px dashed #97b9df;
+  margin: 8px 0;
+  padding-top: 5px;
+  text-align: center;
+  color: #46688e;
+}

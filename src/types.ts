@@ -8,6 +8,7 @@ export interface HostMeta {
   supportsWorkspaces: boolean;
   supportsAntigravitySync: boolean;
   supportsTemperature: boolean;
+  chatV2?: boolean;
   supportsGroupChat?: boolean;
   loginHint: string;
   bannerHint: string;
@@ -17,7 +18,7 @@ export interface HostMeta {
 export type UserStatus = 'online' | 'away' | 'busy' | 'invisible';
 export type SendKey = 'ctrl+enter' | 'enter';
 export type FontSize = 'small' | 'normal' | 'large';
-export type ListMode = 'friends' | 'recent' | 'pinned';
+export type ListMode = 'friends' | 'recent' | 'pinned' | 'teams' | 'contacts';
 export type MobileView = 'list' | 'chat';
 
 export interface ProviderConfig {
@@ -39,7 +40,12 @@ export interface UsageInfo {
 }
 
 export interface ChatMessage {
+  starred?: boolean;
+  turnId?: string;
+  leadText?: string;
+  leadName?: string;
   agentId?: string;
+  friendId?: string;
   id: string;
   role: 'user' | 'assistant' | 'system';
   sender: string;
@@ -55,6 +61,17 @@ export interface ChatMessage {
 }
 
 export interface Conversation {
+  before?: number;
+  hostSyncedAt?: string;
+  localStartId?: string;
+  friendId?: string;
+  topic?: string;
+  team?: boolean;
+  members?: string[];
+  announcement?: string;
+  friendMemory?: string;
+  memory?: string;
+  hidden?: boolean;
   customName?: boolean;
   customAvatar?: boolean;
   hostProjectId?: string;
@@ -87,6 +104,7 @@ export interface Conversation {
 }
 
 export interface ProjectGroup {
+  memory?: string;
   hostProjectId?: string;
   hostProjectPath?: string;
   codexProjectId?: string;
@@ -142,6 +160,11 @@ export interface QQState {
 }
 
 export interface ActiveStream {
+  target?: string;
+  participants?: Record<string,string>;
+  cursor?: Record<string,number>;
+  progress?: string;
+  groupChat?: boolean;
   members?: ChatMessage[];
   jobId: string;
   conversationId: string;

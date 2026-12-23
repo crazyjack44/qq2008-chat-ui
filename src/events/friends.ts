@@ -60,6 +60,12 @@ export function bindTreeEvents(render: () => void) {
     btn.onclick = async (ev) => {
       ev.stopPropagation();
       const pid = btn.getAttribute('data-del-proj')!;
+      const project=state!.projects.find(p=>p.id===pid);
+      const others=state!.projects.filter(p=>p.id!==pid);
+      const destination=others.find(p=>!p.hostProjectId) || others[0];
+      if(!destination)return showToast('请至少保留一个分组');
+      const count=state!.conversations.filter(c=>c.projectId===pid).length;
+      if(!confirm(`删除「${project?.name}」及其项目记忆？${count} 个会话将移至「${destination.name}」，后续使用目标项目的记忆和目录。`))return;
       try {
         const res = await callTool<{ state: QQState }>('qq_save_project', { action: 'delete', projectId: pid });
         applyNewState(res.state);
@@ -73,6 +79,7 @@ export function bindTreeEvents(render: () => void) {
   document.querySelectorAll<HTMLElement>('[data-select-conv]').forEach((row) => {
     row.onclick = (ev) => {
       if ((ev.target as HTMLElement).closest('button')) return;
+      ++ui.selection;
       const hostProject = row.dataset.hostProject || row.dataset.codexProject;
       const hostThread = row.dataset.hostThread || row.dataset.codexThread;
       if (hostProject && hostThread) {
@@ -80,6 +87,7 @@ export function bindTreeEvents(render: () => void) {
         return;
       }
       const cid = row.getAttribute('data-select-conv')!;
+      ui.unread.delete(cid);
       ui.selectedConvId = cid;
       ui.mobileView = 'chat';
       ui.autoScroll = true;
@@ -98,6 +106,8 @@ export function bindTreeEvents(render: () => void) {
     btn.onclick = async (ev) => {
       ev.stopPropagation();
       const cid = btn.getAttribute('data-del-conv')!;
+      const c=state?.conversations.find(x=>x.id===cid);
+      if(!c || !confirm(`删除「${c.topic||c.name}」和 ${c.messageCount||0} 条本地消息？无法撤销。`))return;
       try {
         const res = await callTool<{ state: QQState }>('qq_save_conversation', { action: 'delete', conversationId: cid });
         loadedMessages.delete(cid);

@@ -329,8 +329,7 @@ class DeepSeekAdapterTests(unittest.TestCase):
         with patch.object(dsh, "dsh_home", return_value=self.dsh_home), \
              patch.object(dsh, "acp_launch", return_value=(["dsh", "--profile", "acp"], {})), \
              patch.object(dsh, "_probe_acp_models", return_value=(["flash"], "flash", "")), \
-             patch.object(dsh, "acp_session", side_effect=session), \
-             patch.object(mcp.threading.Thread, "start", lambda thread: thread.run()):
+             patch.object(dsh, "acp_session", side_effect=session):
             store = mcp.QQStore(self.tmp_path / "qq", forced_host="deepseek")
             store.configure_host({})
             jobs = mcp.ChatJobManager(store)
@@ -340,7 +339,9 @@ class DeepSeekAdapterTests(unittest.TestCase):
                     "model": "flash", "content": "讨论"}
             with self.assertRaisesRegex(ValueError, "DeepSeek Harness"):
                 jobs.start_send({**args, "providerId": "gemini", "groupChat": True})
-            result = jobs.poll_job(jobs.start_send({**args, "groupChat": True})["jobId"])
+            jid = jobs.start_send({**args, "groupChat": True})["jobId"]
+            self.assertTrue(jobs._jobs[jid].settled.wait(5))
+            result = jobs.poll_job(jid)
             self.assertEqual(result["status"], "done", result.get("error"))
             self.assertEqual(len(patches), 1)
             self.assertFalse(patches[0].exists())
@@ -348,9 +349,16 @@ class DeepSeekAdapterTests(unittest.TestCase):
             rows = result["conversation"]["messages"][-4:]
             self.assertEqual([m["content"] for m in rows], ["讨论", "建议 A", "建议 B", "汇总"])
             self.assertEqual([m["sender"] for m in rows[1:3]], ["Alice", "Bob"])
-            jobs.start_send(args)
+            self.assertTrue(jobs._jobs[jobs.start_send(args)["jobId"]].settled.wait(5))
             self.assertNotIn("--patch", launches[1])
             self.assertNotIn(dsh.GROUP_REQUEST, prompts[1])
+            group = store.workspace(dict(action="team", name="设计组", conversationId=args["conversationId"],
+                                         members=[args["conversationId"]]))["conversation"]
+            leader = jobs.start_send({**args, "conversationId": group["id"], "groupChat": True,
+                                      "target": "__leader__"})
+            self.assertTrue(jobs._jobs[leader["jobId"]].settled.wait(5))
+            self.assertNotIn("--patch", launches[2])
+            self.assertIn("本轮仅由群主回答", prompts[2])
 
     def test_stream_sets_compact_model_closes_and_cleans_ephemeral_session(self):
         calls = []

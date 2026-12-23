@@ -2,6 +2,7 @@ import type { WorkspaceList, UserStatus, ListMode, MobileView, ProviderConfig, C
 
 export let state: QQState | null = null;
 export const loadedMessages = new Map<string, ChatMessage[]>();
+export const historyCursors = new WeakMap<ChatMessage[], number>();
 export const loadingConvIds = new Set<string>();
 
 export const ui = {
@@ -12,12 +13,17 @@ export const ui = {
   showPanelOpen: true,
   workspaces: null as WorkspaceList | null,
   loadingWorkspaces: false,
-  openingWorkspace: false,
+  selection: 0,
   workspaceError: '',
   expandedProjects: new Set<string>(),
   avatarPickerTab: 'all' as AvatarCategory,
   activeModal: null as ModalKind,
-  activeStream: null as ActiveStream | null,
+  streams: new Map<string, ActiveStream>(),
+  get activeStream(): ActiveStream | undefined { return this.streams.get(this.selectedConvId ?? ''); },
+  unread: new Map<string, number>(),
+  targets: new Map<string,string>(),
+  invites: new Map<string,{ members: string[]; messageIds: string[] }>(),
+  requests: new Map<string,{ key: string; signature: string }>(),
   localNotices: [] as Array<{ id: string; convId: string; text: string }>,
   settingsDraftProviderId: 'gemini',
   testResult: null as { ok: boolean; text: string } | null,
@@ -25,7 +31,8 @@ export const ui = {
   syncingAgy: false,
   drafts: new Map<string, { text: string; start: number; end: number }>(),
   groupChats: new Set<string>(),
-  pendingSend: null as { id: string; controller: AbortController } | null,
+  pending: new Map<string, {id: string; controller: AbortController}>(),
+  get pendingSend() { return this.pending.get(this.selectedConvId ?? ''); },
   autoScroll: true,
   scanLoading: false,
   scanError: '',
@@ -71,7 +78,9 @@ export function updateConvSummary(conv: Conversation) {
         ? { ...m, content: state!.hostMeta?.welcomeText || `嘿，上线啦！👋 欢迎回到 QQ 2008。\n\n已连接 ${state!.hostMeta?.name || state!.host}。在左侧「QQ 好友」展开项目，选择好友继续聊天。` }
         : m)
       : conv.messages;
+    if (conv.before) historyCursors.set(messages, conv.before);
     loadedMessages.set(conv.id, messages);
+    delete summary.before;
     delete summary.messages;
   }
   state.conversations[idx] = { ...state.conversations[idx], ...summary };
@@ -138,7 +147,7 @@ export function statusLabel(s: UserStatus): string {
 export function applyNewState(newState: QQState) {
   state = newState;
   const ids = new Set(state.conversations.map(c => c.id));
-  for (const cache of [ui.drafts, loadedMessages, ui.groupChats]) {
+  for (const cache of [ui.drafts, loadedMessages, ui.groupChats, ui.unread, ui.invites, ui.targets, ui.requests]) {
     for (const id of cache.keys()) if (!ids.has(id)) cache.delete(id);
   }
   for (const conv of state.conversations) {

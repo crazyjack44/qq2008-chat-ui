@@ -42,7 +42,7 @@ test('Codex 项目复用 QQ 好友分组，合并本地副本并保留 QQ 秀', 
   assert.equal($('#qq-codex-pane, [data-side], [data-imp-open=antigravity]'),null);
   assert.equal($('.qq-show-col').hidden,false);
   assert.equal(w.document.querySelectorAll('#qq-tree-list .qq-group-row').length,2);
-  assert.equal($('.qq-group-title').textContent,'windows(3/3)');
+  assert.equal($('.qq-group-title').textContent,'windows(3)');
   assert.equal($('.qq-friend-row.active').dataset.selectConv,'A');
   assert.ok($('[data-select-conv=B]'));
   assert.equal($('[data-codex-thread=u] .qq-friend-name').textContent, '<新对话>');
@@ -67,7 +67,7 @@ test('折叠、搜索与刷新沿用左侧好友列表，项目加号创建组�
   click('.qq-group-row[data-codex-project=win]');
   assert.equal($('.qq-friend-row'),null);
   input('#qq-search-input','像素');
-  assert.equal($('.qq-group-title').textContent,'游戏(1/1)');
+  assert.equal($('.qq-group-title').textContent,'游戏(1)');
   assert.ok($('[data-codex-thread=v]'));
   click('#qq-search-clear');
   assert.equal($('.qq-friend-row'),null);
@@ -87,7 +87,7 @@ test('折叠、搜索与刷新沿用左侧好友列表，项目加号创建组�
   assert.equal($('.qq-friend-row.active .qq-friend-name').textContent,'测试好友');
   assert.deepEqual({...calls.find(c => c.name === 'qq_codex_open').args},{projectId:'win'});
   assert.ok($('[data-select-conv=copy-new].active'));
-  assert.equal($('.qq-group-title').textContent,'windows(4/4)');
+  assert.equal($('.qq-group-title').textContent,'windows(4)');
 });
 
 test('读取失败仍可用本地好友，重试后保留有记录的默认好友', async t => {

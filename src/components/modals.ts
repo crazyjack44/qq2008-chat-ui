@@ -489,7 +489,7 @@ export function renderModal(): string {
           </div>
           <div class="qq-check-row">
             <label class="qq-check-label"><input type="checkbox" id="conv-vip"${existing?.vip ? ' checked' : ''} /> 会员红名 (VIP)</label>
-            <label class="qq-check-label"><input type="checkbox" id="conv-pinned"${existing?.pinned ? ' checked' : ''} /> 标星置顶</label>
+            <label class="qq-check-label"><input type="checkbox" id="conv-pinned"${existing?.pinned ? ' checked' : ''} /> 置顶对话</label>
             <label class="qq-check-label"><input type="checkbox" id="conv-multiturn"${(existing?.multiTurn ?? true) ? ' checked' : ''} /> 开启多轮上下文记忆</label>
             ${
               !isEdit && isAntigravityHost(state)

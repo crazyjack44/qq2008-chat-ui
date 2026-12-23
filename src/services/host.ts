@@ -4,7 +4,7 @@ import { showToast } from '../utils/feedback';
 import { callTool } from './mcp';
 
 export type Friend = Pick<Conversation, 'id' | 'name' | 'projectId' | 'signature' | 'model' |
-  'avatar' | 'vip' | 'pinned' | 'runState' | 'lastMessagePreview' | 'updatedAt'> & {
+  'avatar' | 'team' | 'members' | 'hidden' | 'friendId' | 'topic' | 'vip' | 'pinned' | 'runState' | 'lastMessagePreview' | 'updatedAt'> & {
     thread?: { projectId: string; id: string };
     previewOnly?: boolean;
   };
@@ -241,13 +241,14 @@ export async function refreshWorkspaces(redraw: () => void) {
 }
 
 export async function openHostFriend(render: () => void, projectId: string, threadId: string) {
-  if (ui.openingWorkspace) return;
-  ui.openingWorkspace = true;
+  const selection = ++ui.selection;
   try {
     const tools = getWorkspaceToolNames(state);
     const res = await callTool<{ state: QQState; conversation: Conversation }>(
       tools.open, { projectId, threadId });
+    if (selection !== ui.selection) return;
     applyNewState(res.state);
+    ui.unread.delete(res.conversation.id);
     updateConvSummary(res.conversation);
     ui.selectedConvId = res.conversation.id;
     ui.mobileView = 'chat';
@@ -256,8 +257,7 @@ export async function openHostFriend(render: () => void, projectId: string, thre
     render();
   } catch (err) {
     showToast(err instanceof Error ? err.message : '打开好友对话失败');
-  } finally {
-    ui.openingWorkspace = false;
+
   }
 }
 

@@ -6,8 +6,8 @@ import { friendDirectory, isWorkspaceHost, type Friend } from '../services/host'
 
 function renderFriendRow(c: Friend): string {
   const isActive = c.id === ui.selectedConvId;
-  const isLive = ui.activeStream?.conversationId === c.id || c.runState === 'RUN_STATE_RUNNING';
-  const subText = c.lastMessagePreview || c.signature || '在线中';
+  const isLive = ui.streams.has(c.id) || c.runState === 'RUN_STATE_RUNNING';
+  const subText = (isLive ? (ui.streams.get(c.id)?.progress || '回复中') + ' · ' : '') + (c.lastMessagePreview || c.signature || '暂无消息');
 
   const legacyAttrs = state?.host === 'codex' && c.thread
     ? ` data-codex-project="${escapeHtml(c.thread.projectId)}" data-codex-thread="${escapeHtml(c.thread.id)}"`
@@ -21,8 +21,9 @@ function renderFriendRow(c: Friend): string {
     </div>
     <div class="qq-friend-meta">
       <div class="qq-friend-name-line">
-        <span class="qq-friend-name${c.vip ? ' vip' : ''}" title="${escapeHtml(c.name)}">${escapeHtml(c.name)}</span>
-        ${c.vip || c.pinned ? `<span class="qq-star-badge" title="标星/VIP">${ICONS.vipStar}</span>` : ''}
+        <span class="qq-friend-name${c.vip ? ' vip' : ''}" title="${escapeHtml(c.name)}">${escapeHtml(c.topic||c.name)}</span>
+        ${ui.unread.has(c.id)?`<b class="qq-unread">${ui.unread.get(c.id)}</b>`:''}
+        ${c.pinned ? `<span class="qq-star-badge" title="已置顶">${ICONS.vipStar}</span>` : ''}
         ${isLive ? '<span class="qq-streaming-dot" title="运行/回复中"></span>' : ''}
       </div>
       <div class="qq-friend-sig" title="${escapeHtml(subText)}">${!isActive && ui.drafts.has(c.id) ? '<span class="qq-draft">[草稿] </span>' : ''}${escapeHtml(subText)}</div>
@@ -36,12 +37,14 @@ function renderFriendRow(c: Friend): string {
 
 export function renderTreeContent(): string {
   if (!state) return '';
-  const { projects, conversations } = friendDirectory(state);
+  const { projects, conversations: all } = friendDirectory(state);
+  const conversations=all.filter(c=>!c.hidden).sort((a,b)=>Number(b.pinned)-Number(a.pinned));
   const q = ui.searchQuery.trim().toLowerCase();
   const projectNames = new Map(projects.map(p => [p.id, p.name.toLowerCase()]));
   const matchConv = (c: Friend) => {
     if (!q) return true;
     return (
+      c.topic?.toLowerCase().includes(q) ||
       c.name.toLowerCase().includes(q) ||
       c.signature.toLowerCase().includes(q) ||
       (c.lastMessagePreview || '').toLowerCase().includes(q) ||
@@ -50,17 +53,32 @@ export function renderTreeContent(): string {
     );
   };
 
+  if (ui.listMode === 'teams') {
+    const teams=conversations.filter(c=>c.team&&matchConv(c));
+    return teams.map(renderFriendRow).join('')||'<div class="qq-empty-hint">选择好友后，点击「邀请好友」创建固定群。</div>';
+  }
+  if (ui.listMode === 'contacts') {
+    const friends = new Map<string,Friend[]>();
+    for (const c of state.conversations) {
+      if(c.team || c.hostThreadId || c.antigravityId || c.hidden || !matchConv(c))continue;
+      const key=c.friendId||c.id;
+      if(!friends.has(key))friends.set(key,[]);
+      friends.get(key)!.push(c);
+    }
+    return Array.from(friends.values(),topics=>topics.length===1 ? renderFriendRow(topics[0]) :
+      `<details open><summary class="qq-topics">${escapeHtml(topics[0].name)} · ${topics.length} 个话题</summary>${topics.map(renderFriendRow).join('')}</details>`).join('')||'<div class="qq-empty-hint">暂无好友</div>';
+  }
   if (ui.listMode === 'recent') {
     const recents = [...conversations]
       .filter(c => !c.previewOnly && matchConv(c))
-      .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+      .sort((a, b) => Number(b.pinned)-Number(a.pinned) || (b.updatedAt || '').localeCompare(a.updatedAt || ''));
     if (recents.length === 0) return '<div class="qq-empty-hint">暂无匹配的最近联系人</div>';
     return recents.map(renderFriendRow).join('');
   }
 
   if (ui.listMode === 'pinned') {
-    const pinned = conversations.filter((c) => (c.pinned || c.vip) && matchConv(c));
-    if (pinned.length === 0) return '<div class="qq-empty-hint">暂无标星对话，编辑好友可勾选 VIP / 置顶</div>';
+    const pinned = conversations.filter((c) => c.pinned && matchConv(c));
+    if (pinned.length === 0) return '<div class="qq-empty-hint">暂无置顶对话，编辑好友可勾选置顶</div>';
     return pinned.map(renderFriendRow).join('');
   }
 
@@ -90,7 +108,7 @@ export function renderTreeContent(): string {
     const link = extProjId ? ` data-host-project="${escapeHtml(extProjId)}"${legacyProjAttr}` : '';
     parts.push(`<div class="qq-group-row"${link} aria-expanded="${showItems}" data-toggle-proj="${escapeHtml(proj.id)}">
       <span class="qq-group-dot${showItems ? '' : ' collapsed'}"></span>
-      <span class="qq-group-title" title="${escapeHtml(proj.name)}">${escapeHtml(proj.name)}<span class="qq-group-count">(${members.length}/${members.length})</span></span>
+      <span class="qq-group-title" title="${escapeHtml(proj.name)}">${escapeHtml(proj.name)}<span class="qq-group-count">(${members.length})</span></span>
       <div class="qq-group-actions">
         <button type="button" class="qq-mini-action" title="在此分组添加好友" data-add-conv-proj="${escapeHtml(proj.id)}">+</button>
         ${extProjId ? '' : `<button type="button" class="qq-mini-action" title="重命名分组" data-rename-proj="${escapeHtml(proj.id)}">✎</button>

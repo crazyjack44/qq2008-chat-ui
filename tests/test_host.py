@@ -62,9 +62,16 @@ class CodexTests(unittest.TestCase):
             result = server._call_tool("qq_codex_open", {"projectId":"p", "threadId":"t"})["structuredContent"]
             cid = result["conversation"]["id"]
             server.store.append_message(cid, "user", "我", "local")
+            messages.append(dict(messages[0], id="late", content="later edit"))
             reopened = server.store.open_codex_copy("p", "t")["conversation"]
+            self.assertEqual(reopened["localStartId"], reopened["messages"][-1]["id"])
+            self.assertTrue(reopened["hostSyncedAt"])
             self.assertEqual(reopened["id"], cid)
             self.assertEqual([m["content"] for m in reopened["messages"]], ["hello", "world", "local"])
+
+            server.store.save_conversation({"action": "clear", "conversationId": cid})
+            synced = server.store.open_codex_copy("p", "t")["conversation"]
+            self.assertEqual([m["content"] for m in synced["messages"]], ["hello", "world", "later edit"])
 
     def test_stream_with_app_server_events(self):
         class Fake:
@@ -86,6 +93,8 @@ class CodexTests(unittest.TestCase):
 
         server = self.start("Codex")
         conv = server._call_tool("open_qq2008", {})["structuredContent"]["activeConversation"]
+        conv = server.store.append_message(conv["id"], "user", "我", "测试流式回答")
+        self.assertEqual(server.jobs._build_history(conv), [{"role": "user", "content": "测试流式回答"}])
         job = mcp.StreamJob("job", conv["id"], "QQ", "codex", "test-model")
         with patch.object(bridge, "session", return_value=nullcontext(Fake())):
             server.jobs._run_job(job, conv, False)

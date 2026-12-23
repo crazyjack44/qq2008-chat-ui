@@ -1,4 +1,5 @@
-import { loadedMessages, loadingConvIds, ui, getSelectedConv, getMessages } from '../store';
+import { callTool } from '../services/mcp';
+import { state, historyCursors, loadedMessages, loadingConvIds, ui, getSelectedConv, getMessages } from '../store';
 import { escapeHtml } from '../utils/html';
 import { renderMarkdown } from '../utils/markdown';
 import type { ChatMessage, Conversation } from '../types';
@@ -41,11 +42,12 @@ function messageHtml(m: ChatMessage): string {
     bodyHtml = `<div class="qq-msg-body">${renderMarkdown(m.content)}</div>`;
   }
 
-  return `<div class="qq-msg-item">
+  return `<div class="qq-msg-item" data-mid="${escapeHtml(m.id)}" data-turn="${escapeHtml(m.turnId||'')}">
     <div class="qq-msg-header">
-      <span class="qq-msg-sender ${senderCls}" ${m.agentId ? `style="color:${memberColor(m.agentId)}"` : ''}>${escapeHtml(m.sender)}</span>
+      <span class="qq-msg-sender ${senderCls}" ${m.agentId ? `style="color:${memberColor(m.friendId || m.agentId)}"` : ''}>${escapeHtml(m.sender)}</span>
       <span class="qq-msg-time">${escapeHtml(m.time)}</span>
       ${modelTag}${usageTag}
+      ${state?.hostMeta?.chatV2 && m.model!=='历史裁剪提示'?`<button type="button" class="qq-msg-more" data-message="${escapeHtml(m.id)}" aria-label="消息操作">${m.starred?'★ ':''}•••</button>`:''}
       <button type="button" class="qq-msg-copy" data-copy-text="${escapeHtml(m.content)}">复制</button>
     </div>
     ${reasoningHtml}
@@ -56,7 +58,7 @@ function messageHtml(m: ChatMessage): string {
 function sameMessage(a: ChatMessage | undefined, b: ChatMessage) {
   return a === b || !!a && a.agentId === b.agentId && a.id === b.id && a.content === b.content && a.sender === b.sender &&
     a.role === b.role && a.time === b.time && a.reasoning === b.reasoning && a.model === b.model &&
-    a.error === b.error && a.usage?.totalTokens === b.usage?.totalTokens;
+    a.starred === b.starred && a.error === b.error && a.usage?.totalTokens === b.usage?.totalTokens;
 }
 
 // Preserve expanded details and selections in unchanged rows, including after a server refresh.
@@ -64,13 +66,15 @@ function syncHistory(box: HTMLElement, messages: ChatMessage[]) {
   const history = box.querySelector<HTMLElement>('.qq-history')!;
   const older = box.querySelector<HTMLButtonElement>('[data-older]')!;
   const first = Math.max(0, messages.length - Number(box.dataset.limit));
-  older.hidden = first === 0;
-  older.textContent = '加载更早的消息（剩余 ' + first + ' 条）';
+  const cursor = historyCursors.get(messages);
+  older.hidden = first === 0 && !cursor;
+  older.textContent = cursor ? '加载更早的消息' : '加载更早的消息（剩余 ' + first + ' 条）';
   const old = new Map<string, HTMLElement>();
   for (const row of history.querySelectorAll<HTMLElement>('.qq-msg-item')) {
     const msg = rows.get(row);
     if (msg) old.set(msg.id, row);
   }
+  const boundary = getSelectedConv()?.localStartId;
   let next = history.firstElementChild;
   for (let i = first; i < messages.length; i++) {
     const msg = messages[i];
@@ -82,6 +86,7 @@ function syncHistory(box: HTMLElement, messages: ChatMessage[]) {
       row = wrapper.firstElementChild as HTMLElement;
       rows.set(row, msg);
     }
+    row.classList.toggle('qq-local-start', boundary === msg.id);
     if (row !== next) history.insertBefore(row, next);
     next = row.nextElementSibling;
   }
@@ -92,9 +97,19 @@ function syncHistory(box: HTMLElement, messages: ChatMessage[]) {
   }
 }
 
-export function showOlder(box: HTMLElement) {
+export async function showOlder(box: HTMLElement) {
   const conv = getSelectedConv();
   if (!conv || conv.id !== box.dataset.convId) return;
+  const messages = getMessages(conv);
+  const cursor = historyCursors.get(messages);
+  if (cursor && messages.length <= Number(box.dataset.limit)) {
+    const page = await callTool<{ items: { message: ChatMessage }[]; before: number }>('qq_workspace', {
+      action: 'find', conversationId: conv.id, before: cursor,
+    });
+    if (getMessages(conv) !== messages || historyCursors.get(messages) !== cursor || !box.isConnected) return;
+    messages.unshift(...page.items.reverse().map(row => row.message));
+    historyCursors.set(messages, page.before);
+  }
   const oldHeight = box.scrollHeight;
   const oldTop = box.scrollTop;
   box.dataset.limit = String(Number(box.dataset.limit) + PAGE_SIZE);
@@ -156,14 +171,23 @@ export function patchStream() {
   const members = stream && stream.conversationId === box.dataset.convId ? stream.members ?? [] : [];
   const relays = box.querySelector<HTMLElement>('.qq-relays');
   const roster = box.querySelector<HTMLElement>('.qq-roster');
+  document.querySelectorAll<HTMLElement>('[data-agent-status]').forEach(el=>{
+    const id=el.dataset.agentStatus!;
+    const reply=members.find(m=>m.friendId===id);
+    el.textContent=stream?.participants?.[id] || (reply ? '已回复' : stream && (!stream.target || stream.target===id) ? '等待回报' : '待命');
+  });
   if (conv && relays && roster) {
     const key = JSON.stringify(members);
     if (relays.dataset.key !== key || !stream) {
       relays.dataset.key = key;
-      relays.innerHTML = members.map(messageHtml).join('');
+      const stored = new Set(getMessages(conv).map(m=>m.id));
+      relays.innerHTML = members.filter(m=>!stored.has(stream?.jobId+':'+m.id)).map(m=>{
+        const lead = m.leadText ? messageHtml({...m, agentId:undefined, sender:m.leadName || '群主', model:stream?.model, content:m.leadText}) : '';
+        return lead + messageHtml(m);
+      }).join('');
       const names = new Map<string, string>();
       for (const m of [...getMessages(conv), ...members]) {
-        if (m.agentId) names.set(m.agentId, m.sender);
+        if (m.agentId) names.set(m.friendId || m.agentId, m.sender);
       }
       roster.hidden = !names.size;
       roster.innerHTML = names.size ? '参与过的群友 · ' + Array.from(names, ([id, name]) =>
@@ -180,7 +204,7 @@ export function patchStream() {
       snapshots.delete(live);
       live.innerHTML = `<div class="qq-msg-item">
         <div class="qq-msg-header">
-          <span class="qq-msg-sender assistant">${escapeHtml(getSelectedConv()?.name ?? '')}</span>
+          <span class="qq-msg-sender assistant">${escapeHtml(conv?.team?'群主':conv?.name ?? '')}</span>
           <span class="qq-msg-time">正在输入...</span>
           <span class="qq-msg-model-tag">${escapeHtml(stream.model)}</span>
           <button type="button" class="qq-msg-copy" style="opacity:1" data-action="cancel-stream">停止生成</button>
@@ -196,16 +220,17 @@ export function patchStream() {
       live.querySelector('details')!.hidden = !stream.reasoning;
       live.querySelector('.qq-reasoning-content')!.textContent = stream.reasoning;
     }
-    if (last?.content !== stream.content) {
-      const content = stream.content ? renderMarkdown(stream.content) : '正在连接大模型...';
+    const tail = stream.content.slice(members.reduce((n,m)=>n+(m.leadText?.length||0),0));
+    if (last?.content !== tail) {
+      const content = tail ? renderMarkdown(tail) : '正在连接大模型...';
       live.querySelector('.qq-msg-body')!.innerHTML = content + '<span class="qq-cursor"></span>';
     }
-    snapshots.set(live, {content: stream.content, reasoning: stream.reasoning});
+    snapshots.set(live, {content: tail, reasoning: stream.reasoning});
     const status = live.querySelector<HTMLElement>('.qq-stream-status')!;
     status.hidden = !stream.error;
     status.textContent = stream.error || '';
     live.querySelector<HTMLButtonElement>('[data-retry-stream]')!.hidden = !stream.paused;
-    live.querySelector('.qq-msg-time')!.textContent = stream.paused ? '连接中断' : '正在输入...';
+    live.querySelector('.qq-msg-time')!.textContent = stream.paused ? '连接中断' : (stream.progress || '正在输入')+'...';
     live.querySelector<HTMLElement>('.qq-cursor')!.hidden = !!stream.paused;
   }
   if (ui.autoScroll) box.scrollTop = box.scrollHeight;

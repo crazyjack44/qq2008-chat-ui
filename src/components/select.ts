@@ -139,13 +139,14 @@ function openCustomSelectFor(select: HTMLSelectElement, btn: HTMLButtonElement) 
 export function enhanceCustomSelects() {
   ensureCustomSelectGlobalListeners();
   document.querySelectorAll<HTMLSelectElement>('#app select').forEach((select) => {
-    if (select.hidden) return;
+    if (select.hidden || select.id === 'qq-route') return;
     if (select.dataset.qqEnhanced === '1') return;
     select.dataset.qqEnhanced = '1';
     select.classList.add('qq-native-select-hidden');
 
     const btn = document.createElement('button');
     btn.type = 'button';
+    btn.disabled = select.disabled;
     btn.className = 'qq-cselect-btn';
     if (select.classList.contains('qq-xp-select')) {
       btn.classList.add('qq-cselect-xp');

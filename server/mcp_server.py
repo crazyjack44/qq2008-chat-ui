@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import codex_bridge
+from adapters.chat_db import ChatDB
 import concurrent.futures
 import copy
 import hashlib
@@ -1407,7 +1408,7 @@ def _compute_message_stats(messages: list[dict[str, Any]]) -> tuple[int, str, in
 
 
 class QQStore:
-    """Thread-safe persistent store with split per-conversation message files."""
+    """JSON settings and workspace metadata with a local SQLite message log."""
 
     def __init__(self, data_dir: Path, forced_host: str | None = None) -> None:
         self.forced_host = forced_host
@@ -1424,7 +1425,16 @@ class QQStore:
         self.messages_dir.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
         self._prepare_lock = threading.Lock()
+        legacy = self.data_dir / "state.pre-sqlite.json"
+        if self.state_path.is_file() and not (self.data_dir / "chat.sqlite3").exists() and not legacy.exists():
+            shutil.copy2(self.state_path, legacy)
+        self.db = ChatDB(self.data_dir)
+        self.busy: set[str] = set()
         self._state = self._load_state()
+        migrated = self.db.migrated_ids()
+        for c in self._state["conversations"]:
+            if c["id"] not in migrated:
+                self.db.migrate(c["id"], self._msg_path(c["id"]))
         self._secrets = self._load_secrets()
 
     @property
@@ -1594,8 +1604,20 @@ class QQStore:
                 if proj_path:
                     conv["hostProjectPath"] = proj_path
                 conv.setdefault("hostThreadId", thread_id)
-                messages += [m for m in self._load_messages_locked(conv["id"]) if m.get("origin") != hid]
+                old = self._load_messages_locked(conv["id"])
+                # Once QQ has continued a thread, keep the imported prefix fixed.
+                # A later host edit must not change the context of the local reply.
+                if any(m.get("origin") != hid for m in old) or conv["id"] in self.busy:
+                    self._save_state_locked()
+                    return {"state": self.get_public_state(),
+                            "conversation": self.get_conversation_with_messages(conv["id"], False)}
+                starred = {m["id"] for m in old if m.get("starred")}
+                for m in messages:
+                    if m.get("id") in starred:
+                        m["starred"] = True
             if thread_id:
+                conv["hostSyncedAt"] = _now_iso()
+                conv["localStartId"] = ""
                 self._save_messages_locked(conv["id"], messages)
                 count, preview, total = _compute_message_stats(messages)
                 conv.update(messageCount=count, lastMessagePreview=preview, totalTokens=total)
@@ -1612,25 +1634,15 @@ class QQStore:
         return self.messages_dir / f"{safe}.json"
 
     def _load_messages_locked(self, conv_id: str) -> list[dict[str, Any]]:
-        path = self._msg_path(conv_id)
-        if not path.is_file():
-            return []
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-            return data if isinstance(data, list) else []
-        except Exception:
-            return []
+        if not hasattr(self, "_state"):
+            self.db.migrate(conv_id, self._msg_path(conv_id))
+        return self.db.load(conv_id)
 
     def _save_messages_locked(self, conv_id: str, messages: list[dict[str, Any]]) -> None:
-        _atomic_write_json(self._msg_path(conv_id), messages)
+        self.db.replace(conv_id, messages)
 
     def _delete_messages_locked(self, conv_id: str) -> None:
-        path = self._msg_path(conv_id)
-        try:
-            if path.is_file():
-                path.unlink()
-        except OSError:
-            pass
+        self.db.replace(conv_id, [])
 
     def _load_state(self) -> dict[str, Any]:
         if self.state_path.is_file():
@@ -1641,8 +1653,9 @@ class QQStore:
                     if migrated:
                         _atomic_write_json(self.state_path, data)
                     return data
-            except Exception:
-                pass
+            except Exception as exc:
+                raise RuntimeError("无法读取原有数据，已停止初始化以保护记录") from exc
+            raise ValueError("原有 state.json 格式不正确")
         seeded = _default_state()
         for cid, msgs in _default_seed_messages().items():
             self._save_messages_locked(cid, msgs)
@@ -1877,7 +1890,7 @@ class QQStore:
                 light_convs.append(copy.deepcopy(item))
             return {
                 "host": self.host,
-                "hostMeta": self.adapter.capabilities(),
+                "hostMeta": {**self.adapter.capabilities(), "chatV2": True},
                 "profile": copy.deepcopy(self._state["profile"]),
                 "settings": self.get_public_settings_locked(),
                 "projects": copy.deepcopy(self._state["projects"]),
@@ -1912,11 +1925,19 @@ class QQStore:
                 return None
 
             agy_id = target.get("antigravityId") if self.host == "antigravity" else None
-            msgs = self._load_messages_locked(conversation_id)
+            if not agy_id and cap_bytes > 0:
+                out = copy.deepcopy(target)
+                out.update(self.db.page(conversation_id, cap_bytes))
+                msgs = out["messages"]
+            else:
+                out = None
+                msgs = self._load_messages_locked(conversation_id)
             if self.host != "antigravity" and conversation_id == "conv_nere":
                 for m in msgs:
                     if m.get("model") == "系统欢迎" and "同步 Antigravity" in m.get("content", ""):
                         m["content"] = self.adapter.welcome_text
+            if out is not None:
+                return out
             if agy_id and (refresh_transcript or force_reparse or not msgs):
                 tx_path = _antigravity_brain_dir() / str(agy_id) / ".system_generated" / "logs" / "transcript.jsonl"
                 if tx_path.is_file():
@@ -2112,7 +2133,7 @@ class QQStore:
                         status = "new"
                         new_count += 1
                     else:
-                        msg_ok = self._msg_path(existing_c["id"]).is_file()
+                        msg_ok = bool(self.db.find(existing_c["id"])["items"])
                         cur_mtime = tx_path.stat().st_mtime if tx_path.is_file() else 0.0
                         prev_mtime = float(existing_c.get("transcriptMtime") or 0.0)
                         if not msg_ok or cur_mtime > prev_mtime + 0.001:
@@ -2235,7 +2256,7 @@ class QQStore:
                     if existing and not force_reparse and tx_path.is_file():
                         cur_mtime = tx_path.stat().st_mtime
                         prev_mtime = float(existing.get("transcriptMtime") or 0.0)
-                        if self._msg_path(existing["id"]).is_file() and cur_mtime <= prev_mtime and agy_pid in existing_projs_by_agy:
+                        if bool(self.db.find(existing["id"])["items"]) and cur_mtime <= prev_mtime and agy_pid in existing_projs_by_agy:
                             need_parse = False
 
                     if need_parse and tx_path.is_file():
@@ -2562,6 +2583,10 @@ class QQStore:
                 nonlocal imported_convs, imported_msgs, last_conv_id
                 cid = _uid("impconv")
                 msgs = list(entry.get("messages") or [])
+                if detected == "qq_backup":
+                    for m in msgs:
+                        if m.get("friendId") in friend_map:
+                            m["friendId"] = friend_map[m["friendId"]]
                 self._save_messages_locked(cid, msgs)
                 cnt, prev, tok = _compute_message_stats(msgs)
                 name = str(entry.get("name") or fallback_name).strip()[:40] or "导入对话"
@@ -2588,6 +2613,19 @@ class QQStore:
                     "customName": True,
                     "customSignature": True,
                 }
+                project = next(p for p in self._state["projects"] if p["id"] == proj_id)
+                for k in ("hostProjectId", "hostProjectPath", "codexProjectId"):
+                    if project.get(k):
+                        conv_obj[k] = project[k]
+                if detected == "qq_backup":
+                    for k in ("topic", "memory", "friendMemory", "announcement"):
+                        if entry.get(k):
+                            conv_obj[k] = str(entry[k])[:4000]
+                    if entry.get("team"):
+                        conv_obj["team"] = True
+                        conv_obj["members"] = [friend_map[x] for x in entry.get("members", []) if x in friend_map]
+                    else:
+                        conv_obj["friendId"] = friend_map.get(entry.get("friendId", entry.get("id")), cid)
                 self._state["conversations"].insert(0, conv_obj)
                 imported_convs += 1
                 imported_msgs += cnt
@@ -2599,6 +2637,7 @@ class QQStore:
                     raise ValueError("QQ 2008 备份文件格式无效。")
                 src_projs = parsed_json.get("projects") or []
                 src_convs = parsed_json.get("conversations") or []
+                friend_map = {sc.get("friendId", sc.get("id")): _uid("friend") for sc in src_convs if isinstance(sc, dict)}
                 proj_map: dict[str, str] = {}
                 for sp in src_projs:
                     if not isinstance(sp, dict):
@@ -2609,9 +2648,11 @@ class QQStore:
                         proj_map[old_pid] = _resolve_target_project(new_proj_name)
                         continue
                     existing = next((p for p in self._state["projects"] if p["name"] == pname), None)
-                    if existing:
+                    if existing and existing.get("memory", "") == sp.get("memory", ""):
                         proj_map[old_pid] = existing["id"]
                     else:
+                        if existing:
+                            pname = pname[:34] + "（备份）"
                         new_pid = _uid("proj")
                         self._state["projects"].append({
                             "id": new_pid,
@@ -2620,6 +2661,7 @@ class QQStore:
                             "source": "local",
                             "customName": True,
                         })
+                        self._state["projects"][-1]["memory"] = str(sp.get("memory", ""))[:4000]
                         proj_map[old_pid] = new_pid
                         imported_projects += 1
                 fallback_pid = _resolve_target_project("备份恢复") if not proj_map else next(iter(proj_map.values()))
@@ -2705,6 +2747,112 @@ class QQStore:
                 result["jsonText"] = raw_json
             return result
 
+    def workspace(self, args):
+        action = args["action"]
+        cid = str(args.get("conversationId", ""))
+        with self._lock:
+            if action == "find":
+                return self.db.find(cid, str(args.get("query", "")).strip(), args.get("before"), args.get("favorites"))
+            convs = self._state["conversations"]
+            c = next((v for v in convs if v["id"] == cid), None)
+            if not c:
+                raise ValueError("会话不存在")
+            fid = c.get("friendId", cid)
+            if action == "star":
+                self.db.star(cid, args["messageId"], args["value"])
+                return {"ok": True}
+            if action == "memory":
+                for item in convs:
+                    if not c.get("team") and item.get("friendId", item["id"]) == fid:
+                        item["friendMemory"] = str(args.get("friendMemory", ""))[:4000]
+                c["memory"] = str(args.get("memory", ""))[:4000]
+                project = next(p for p in self._state["projects"] if p["id"] == c["projectId"])
+                project["memory"] = str(args.get("projectMemory", ""))[:4000]
+            elif action == "hide":
+                c["hidden"] = bool(args["value"])
+            elif action in ("topic", "team", "editTeam"):
+                title = str(args.get("name", "")).strip()[:40]
+                if not title:
+                    raise ValueError("请输入名称")
+                if action != "topic":
+                    if self.host != "deepseek":
+                        raise ValueError("固定群需要 DeepSeek Harness")
+                    roster = list(dict.fromkeys(args.get("members", [])))
+                    available = {v.get("friendId", v["id"]) for v in convs if not v.get("team")}
+                    if not 1 <= len(roster) <= 6 or not set(roster) <= available:
+                        raise ValueError("请选择 1 至 6 位好友")
+                if action == "editTeam":
+                    if not c.get("team") or cid in self.busy:
+                        raise ValueError("当前无法修改群设置")
+                else:
+                    if action == "topic" and c.get("team"):
+                        raise ValueError("请选择一位好友")
+                    fields = {k: c[k] for k in ("projectId", "name", "providerId", "model", "temperature",
+                              "avatar", "peerPortrait", "signature", "vip", "systemPrompt") if k in c}
+                    if action == "team":
+                        native = next(p for p in self._state["settings"]["providers"] if p["kind"] == "deepseek")
+                        if args.get("projectId"):
+                            if not any(p["id"] == args["projectId"] for p in self._state["projects"]):
+                                raise ValueError("无效的项目")
+                            fields["projectId"] = args["projectId"]
+                        fields.update(name=title, signature="智能体讨论组", systemPrompt="", vip=False,
+                                      providerId=native["id"], model=native["defaultModel"])
+                    self.save_conversation(dict(fields, action="create"))
+                    old, c = c, convs[0]
+                    if action == "topic":
+                        c.update(friendId=fid, topic=title, friendMemory=old.get("friendMemory", ""))
+                    selected = set(args.get("messageIds", []))
+                    if selected:
+                        for row in self.db.load(cid):
+                            if row.get("id") in selected and not row.get("error"):
+                                self.append_message(c["id"], "user", "引用", f'「{row["sender"]}」{row["content"]}',
+                                                    origin="quote", snapshot=False)
+                if action != "topic":
+                    c.update(name=title, team=True, members=roster, announcement=str(args.get("announcement", ""))[:4000])
+            else:
+                raise ValueError("未知操作")
+            self._save_state_locked()
+            return {"state": self.get_public_state(), "conversation": self.get_conversation_with_messages(c["id"], False)}
+
+    def prepare_turn(self, conv, args):
+        with self._lock:
+            project = next((p for p in self._state["projects"] if p["id"] == conv["projectId"]), {})
+            temporary = bool(args.get("groupChat") and not conv.get("team"))
+            if temporary:
+                # Only explicitly selected quotes and the current question go to invited agents.
+                selected = set(args.get("messageIds", []))
+                conv["messages"] = [dict(m, role="user", content="引用：" + str(m.get("content", "")))
+                                    for m in conv["messages"][:-1] if m.get("id") in selected] + conv["messages"][-1:]
+                conv["multiTurn"] = True
+                conv["systemPrompt"] = ""
+            else:
+                notes = [conv.get("systemPrompt"), project.get("memory"), conv.get("friendMemory"),
+                         conv.get("memory"), conv.get("announcement")]
+                conv["systemPrompt"] = "\n".join(str(x) for x in notes if x)
+            if not args.get("groupChat"):
+                return
+            guests = args.get("members", []) if temporary else conv.get("members", [])
+            target = args.get("target")
+            if target == "__leader__" and conv.get("team"):
+                conv["delegates"] = []
+                conv["systemPrompt"] += "\n本轮仅由群主回答，请勿调用子代理。"
+                return
+            if target:
+                if target not in guests:
+                    raise ValueError("目标好友不在群中")
+                guests = [target]
+            friends = {}
+            for item in self._state["conversations"]:
+                if not item.get("team"):
+                    friends[item.get("friendId", item["id"])] = item
+            if len(guests) > 6 or any(k not in friends for k in guests) or (not temporary and not guests):
+                raise ValueError("群成员无效，请修改成员列表")
+            conv["delegates"] = [
+                {"friendId": k, "agentName": "qq-" + hashlib.sha256(k.encode()).hexdigest()[:12],
+                 "name": friends[k]["name"], "role": friends[k].get("systemPrompt", "")}
+                for k in guests
+            ]
+
     def save_project(self, args: dict[str, Any]) -> dict[str, Any]:
         action = str(args.get("action") or "create").strip().lower()
         with self._lock:
@@ -2744,8 +2892,16 @@ class QQStore:
                 if len(projects) <= 1:
                     raise ValueError("至少需要保留一个 Project 分组。")
                 remaining = [p for p in projects if p["id"] != project_id]
-                self._state["projects"] = remaining
                 delete_convs = bool(args.get("deleteConversations", False))
+                affected = [c for c in self._state["conversations"] if c["projectId"] == project_id]
+                if any(c["id"] in self.busy for c in affected):
+                    raise ValueError("请先停止分组内的任务。")
+                if delete_convs:
+                    others = [c for c in self._state["conversations"] if c["projectId"] != project_id]
+                    available = {c.get("friendId", c["id"]) for c in others if not c.get("team")}
+                    if any(set(c.get("members", [])) - available for c in others):
+                        raise ValueError("其他固定群仍在使用分组内的好友，请先调整群成员。")
+                self._state["projects"] = remaining
                 if delete_convs:
                     kept = []
                     for c in self._state["conversations"]:
@@ -2755,10 +2911,15 @@ class QQStore:
                             kept.append(c)
                     self._state["conversations"] = kept
                 else:
-                    fallback_id = remaining[0]["id"]
-                    for c in self._state["conversations"]:
-                        if c["projectId"] == project_id:
-                            c["projectId"] = fallback_id
+                    fallback = next((p for p in remaining if not p.get("hostProjectId")), remaining[0])
+                    for c in affected:
+                        c["projectId"] = fallback["id"]
+                        if not c.get("hostThreadId"):
+                            for key in ("hostProjectId", "hostProjectPath", "codexProjectId"):
+                                if fallback.get(key):
+                                    c[key] = fallback[key]
+                                else:
+                                    c.pop(key, None)
             else:
                 raise ValueError(f"未知的分组操作: {action}")
 
@@ -2829,6 +2990,10 @@ class QQStore:
                     conv["antigravityProjectId"] = agy_proj_id
                     conv["runState"] = "RUN_STATE_IDLE"
 
+                for key in ("hostProjectId", "hostProjectPath", "codexProjectId"):
+                    if target_proj.get(key):
+                        conv[key] = target_proj[key]
+                conv["friendId"] = conv["id"]
                 convs.insert(0, conv)
                 self._save_messages_locked(conv["id"], [])
                 self._save_state_locked()
@@ -2841,9 +3006,28 @@ class QQStore:
             if target is None:
                 raise ValueError(f"未找到对话: {conv_id}")
 
+            if action == "delete" and not target.get("team"):
+                fid = target.get("friendId", conv_id)
+                if any(fid in c.get("members", []) for c in convs) and not any(
+                    c is not target and c.get("friendId", c["id"]) == fid for c in convs
+                ):
+                    raise ValueError("这位好友仍在固定群中，请先从群设置移除。")
+            if action in ("delete", "clear") and conv_id in self.busy:
+                raise ValueError("请先停止当前任务。")
             if action == "update":
+                if target.get("team") and args.get("providerId", "deepseek") != "deepseek":
+                    raise ValueError("固定群仅支持 DeepSeek Harness。")
                 if "projectId" in args and any(p["id"] == str(args["projectId"]) for p in projects):
-                    target["projectId"] = str(args["projectId"])
+                    project = next(p for p in projects if p["id"] == str(args["projectId"]))
+                    if target.get("hostThreadId") and project["id"] != target["projectId"]:
+                        raise ValueError("宿主记录不能更换项目，请另开话题")
+                    target["projectId"] = project["id"]
+                    if not target.get("hostThreadId"):
+                        for key in ("hostProjectId", "hostProjectPath", "codexProjectId"):
+                            if project.get(key):
+                                target[key] = project[key]
+                            else:
+                                target.pop(key, None)
                 if "name" in args and str(args["name"]).strip():
                     target["name"] = str(args["name"]).strip()[:40]
                     target["customName"] = True
@@ -2876,6 +3060,14 @@ class QQStore:
                     target["multiTurn"] = bool(args["multiTurn"])
                 target["updatedAt"] = _now_iso()
 
+                if not target.get("team"):
+                    fid = target.get("friendId", conv_id)
+                    for sibling in convs:
+                        if sibling.get("friendId", sibling["id"]) == fid and sibling is not target:
+                            for key in ("name", "signature", "avatar", "peerPortrait", "vip", "systemPrompt"):
+                                if key in args:
+                                    sibling[key] = target[key]
+
                 # Best-effort write-back to Antigravity for linked conversations
                 if target.get("antigravityId") and ("name" in args or "pinned" in args):
                     addr, csrf = _ls_env()
@@ -2895,11 +3087,11 @@ class QQStore:
                             except Exception:
                                 pass
             elif action == "clear":
-                self._save_messages_locked(conv_id, [])
-                target["messageCount"] = 0
-                target["lastMessagePreview"] = ""
-                target["totalTokens"] = 0
+                keep = [m for m in self._load_messages_locked(conv_id) if m.get("origin") == self.host] if target.get("hostThreadId") else []
+                self._save_messages_locked(conv_id, keep)
+                target["messageCount"], target["lastMessagePreview"], target["totalTokens"] = _compute_message_stats(keep)
                 target["updatedAt"] = _now_iso()
+                target["localStartId"] = ""
                 agy_id = target.get("antigravityId")
                 if agy_id:
                     tx_path = _antigravity_brain_dir() / str(agy_id) / ".system_generated" / "logs" / "transcript.jsonl"
@@ -3014,12 +3206,14 @@ class QQStore:
         error: bool = False,
         origin: str = "qq_local",
         member: dict[str, Any] | None = None,
+        turn_id: str = "",
+        transient: bool = False,
+        snapshot: bool = True,
     ) -> dict[str, Any]:
         with self._lock:
             target = next((c for c in self._state["conversations"] if c["id"] == conversation_id), None)
             if target is None:
                 raise ValueError(f"未找到对话: {conversation_id}")
-            msgs = self._load_messages_locked(conversation_id)
             msg: dict[str, Any] = {
                 "id": _uid("msg"),
                 "role": role,
@@ -3031,7 +3225,14 @@ class QQStore:
                 "providerId": provider_id,
                 "origin": origin,
             }
+            if turn_id:
+                msg["turnId"] = turn_id
+            if transient:
+                msg["excludeContext"] = True
             if member:
+                msg["id"] = turn_id + ":" + member["id"]
+                if member.get("friendId"):
+                    msg["friendId"] = member["friendId"]
                 for key in ("agentId", "time", "timestamp"):
                     msg[key] = member[key]
             if reasoning:
@@ -3040,16 +3241,20 @@ class QQStore:
                 msg["usage"] = usage
             if error:
                 msg["error"] = True
-            msgs.append(msg)
-            self._save_messages_locked(conversation_id, msgs)
-            cnt, prev, tok = _compute_message_stats(msgs)
-            target["messageCount"] = cnt
-            target["lastMessagePreview"] = prev
-            target["totalTokens"] = tok
+            if self.db.append(conversation_id, msg):
+                if target.get("hostThreadId") and not target.get("localStartId"):
+                    target["localStartId"] = msg["id"]
+                target["messageCount"] = target.get("messageCount", 0) + 1
+                if not error:
+                    target["lastMessagePreview"] = _clean_preview(content, 72)
+                target["totalTokens"] = target.get("totalTokens", 0) + int((usage or {}).get("totalTokens") or 0)
             target["updatedAt"] = _now_iso()
+            if not snapshot:
+                self._save_state_locked()
+                return msg
             self._save_state_locked()
             out = {k: copy.deepcopy(v) for k, v in target.items() if k != "messages"}
-            out["messages"] = _cap_messages_for_transport(msgs)
+            out.update(self.db.page(conversation_id, MAX_RETURNED_MESSAGES_BYTES))
             return out
 
     def update_antigravity_models(self, models: list[str]) -> None:
@@ -3149,6 +3354,13 @@ class StreamJob:
     finished_at: float | None = None
     members: list[dict[str, Any]] = field(default_factory=list)
     group_chat: bool = False
+    target: str = ""
+    participants: dict = field(default_factory=dict)
+    request_id: str = ""
+    on_member: Any = None
+    split_at: int = 0
+    progress: str = ""
+    settled: threading.Event = field(default_factory=threading.Event)
     returned_antigravity_id: str = ""
     proc: subprocess.Popen[str] | None = field(default=None, repr=False)
     cancel_event: threading.Event = field(default_factory=threading.Event, repr=False)
@@ -3162,6 +3374,16 @@ class ChatJobManager:
         self.store = store
         self._jobs: dict[str, StreamJob] = {}
         self._lock = threading.Lock()
+
+        self._admit = threading.RLock()
+        self._slots = threading.BoundedSemaphore(3)
+        self._directories: dict[str, threading.Lock] = {}
+
+    def running(self):
+        with self._lock:
+            return [{"jobId": j.job_id, "conversationId": j.conversation_id, "model": j.model,
+                     "providerId": j.provider_id, "groupChat": j.group_chat, "target": j.target}
+                    for j in self._jobs.values() if j.status == "streaming"]
 
     def test_provider(self, args: dict[str, Any]) -> dict[str, Any]:
         provider_id = str(args.get("providerId") or "antigravity").strip()
@@ -3274,6 +3496,26 @@ class ChatJobManager:
             }
 
     def start_send(self, args: dict[str, Any]) -> dict[str, Any]:
+        with self._admit:
+            cid = str(args.get("conversationId") or "").strip()
+            key = str(args.get("requestId") or _uid("req"))
+            prior = self.store.db.request(key)
+            if prior:
+                if prior[0] != cid or prior[1] not in self._jobs:
+                    raise ValueError("此请求已受理，请查看历史记录，避免重复发送。")
+                return {"jobId": prior[1], "conversation": self.store.get_conversation_with_messages(cid, False)}
+            with self.store._lock:
+                if cid in self.store.busy:
+                    raise ValueError("这条话题正在回复，请稍后发送。")
+                self.store.busy.add(cid)
+            try:
+                return self._start(args, key)
+            except Exception:
+                with self.store._lock:
+                    self.store.busy.discard(cid)
+                raise
+
+    def _start(self, args, key):
         conv_id = str(args.get("conversationId") or "").strip()
         content = str(args.get("content") or "").strip()
         if not conv_id:
@@ -3281,7 +3523,7 @@ class ChatJobManager:
         if not content:
             raise ValueError("消息内容不能为空。")
 
-        conv = self.store.get_conversation_with_messages(conv_id, refresh_transcript=True, cap_bytes=0)
+        conv = self.turn_context(conv_id, args)
         if conv is None:
             raise ValueError(f"未找到对话: {conv_id}")
 
@@ -3292,6 +3534,10 @@ class ChatJobManager:
                     or self.store.get_provider_and_key(provider)[0]["kind"] != "deepseek"):
                 raise ValueError("群聊需要选择 DeepSeek Harness 原生服务并关闭演示模式。")
 
+        if conv.get("team") and not group_chat:
+            raise ValueError("固定群必须使用群聊模式")
+        conv["messages"].append({"role": "user", "content": content})
+        self.store.prepare_turn(conv, args)
         # Persist inline splitter overrides when provided
         upd: dict[str, Any] = {"action": "update", "conversationId": conv_id}
         changed = False
@@ -3300,13 +3546,16 @@ class ChatJobManager:
                 upd[field_name] = args[field_name]
                 changed = True
         if changed:
-            self.store.save_conversation(upd)
-            conv = self.store.get_conversation_summary(conv_id) or conv
+            persisted = self.store.save_conversation(upd)["conversation"]
+            for k in ("providerId", "model", "temperature", "multiTurn"):
+                if k in upd and not (group_chat and not conv.get("team") and k == "multiTurn"):
+                    conv[k] = persisted[k]
 
         demo_mode = self.store.get_demo_mode()
         cfg, _, _ = self.store.get_provider_and_key(conv["providerId"])
         msg_origin = "antigravity" if (not demo_mode and cfg["kind"] == "antigravity") else "qq_local"
 
+        turn_id = _uid("job")
         nickname = self.store.get_nickname()
         conv_after_user = self.store.append_message(
             conversation_id=conv_id,
@@ -3315,23 +3564,19 @@ class ChatJobManager:
             content=content,
             model="",
             provider_id=(cfg["id"] if msg_origin == "antigravity" else ""),
-            origin=msg_origin,
+            origin=msg_origin, turn_id=turn_id,
         )
-        # Snapshot full messages for LLM context
-        conv_full_snapshot = self.store.get_conversation_with_messages(conv_id, refresh_transcript=False, cap_bytes=0)
-        if conv_full_snapshot is None:
-            conv_full_snapshot = conv_after_user
-
+        conv_full_snapshot = conv
         provider_id = conv_after_user["providerId"]
         model = conv_after_user["model"]
         demo_mode = self.store.get_demo_mode()
 
         job = StreamJob(
-            job_id=_uid("job"),
+            job_id=turn_id, request_id=key,
             conversation_id=conv_id,
-            friend_name=conv_after_user["name"],
+            friend_name="群主" if conv.get("team") else conv_after_user["name"],
             provider_id=provider_id,
-            group_chat=group_chat,
+            group_chat=group_chat, target=args.get("target") or "",
             model=("demo-2008" if demo_mode else model),
         )
         with self._lock:
@@ -3342,9 +3587,13 @@ class ChatJobManager:
                     if item.status != "streaming":
                         self._jobs.pop(item.job_id, None)
 
+        self.store.db.record(key, job)
+        directory = conv.get("hostProjectPath")
+        guard = self._directories.setdefault(os.path.normcase(os.path.abspath(directory)), threading.Lock()) if directory and not demo_mode and cfg["kind"] in NATIVE_BRIDGE_KINDS else threading.Lock()
+        job.progress = "排队中"
         thread = threading.Thread(
-            target=self._run_job,
-            args=(job, conv_full_snapshot, demo_mode),
+            target=self._scheduled,
+            args=(job, conv_full_snapshot, demo_mode, guard),
             daemon=True,
         )
         thread.start()
@@ -3354,7 +3603,43 @@ class ChatJobManager:
             "conversation": conv_after_user,
         }
 
+    def _scheduled(self, job, conv, demo_mode, guard):
+        acquired = []
+        try:
+            for lock in (guard, self._slots):
+                while not lock.acquire(timeout=0.15):
+                    if job.cancel_event.is_set():
+                        return
+                acquired.append(lock)
+            if not job.cancel_event.is_set():
+                job.progress = "等待群友回复" if job.group_chat and job.target != "__leader__" else "正在输入"
+                self._run_job(job, conv, demo_mode)
+        finally:
+            for lock in reversed(acquired):
+                lock.release()
+            with self.store._lock:
+                self.store.busy.discard(job.conversation_id)
+            if job.status == "streaming":
+                job.status = "cancelled" if job.cancel_event.is_set() else "error"
+            self.store.db.record(job.request_id, job)
+            job.settled.set()
+
     def _run_job(self, job: StreamJob, conv_snapshot: dict[str, Any], demo_mode: bool) -> None:
+        saved = set()
+
+        def save_member(member):
+            if member["id"] in saved:
+                return
+            if member.get("leadText", "").strip():
+                self.store.append_message(job.conversation_id, "assistant", job.friend_name, member["leadText"],
+                                          job.model, job.provider_id, turn_id=job.job_id, snapshot=False)
+            self.store.append_message(
+                job.conversation_id, "assistant", member["sender"], member["content"],
+                member["model"], job.provider_id, member=member, turn_id=job.job_id,
+                transient=member["model"] == "任务通知", snapshot=False)
+            saved.add(member["id"])
+
+        job.on_member = save_member
         try:
             if demo_mode:
                 self._stream_demo(job, conv_snapshot)
@@ -3378,93 +3663,66 @@ class ChatJobManager:
                     else:
                         self._stream_openai(job, conv_snapshot, cfg, api_key)
 
-            with job.lock:
-                cancelled = job.cancel_event.is_set()
-                final_content = job.content
-                final_reasoning = job.reasoning
-                final_usage = job.usage
-                returned_agy_id = job.returned_antigravity_id
-
-            msg_origin = "antigravity" if (not demo_mode and job.provider_id == "antigravity") else "qq_local"
-            for member in job.members:
-                self.store.append_message(
-                    conversation_id=job.conversation_id, role="assistant",
-                    sender=member["sender"], content=member["content"], model=member["model"],
-                    provider_id=job.provider_id, member=member,
-                )
-            if final_content.strip():
-                self.store.append_message(
-                    conversation_id=job.conversation_id,
-                    role="assistant",
-                    sender=job.friend_name,
-                    content=final_content,
-                    model=job.model + (" (已停止)" if cancelled else ""),
-                    provider_id=job.provider_id,
-                    reasoning=final_reasoning,
-                    usage=final_usage,
-                    origin=msg_origin,
-                )
-            if not demo_mode and job.provider_id == "antigravity" and returned_agy_id:
-                self.store.bind_antigravity_after_turn(
-                    job.conversation_id,
-                    returned_agy_id,
-                    bind_if_missing=bool(conv_snapshot.get("multiTurn", True)),
-                )
-            with job.lock:
-                job.status = "cancelled" if job.cancel_event.is_set() else "done"
-                job.finished_at = time.time()
         except Exception as exc:
-            if job.cancel_event.is_set():
-                return
-            msg = str(exc)
+            if not job.cancel_event.is_set():
+                job.error = _scrub_secret(str(exc), locals().get("api_key", "")) or "生成失败"
+        finally:
+            cancelled = job.cancel_event.is_set()
             try:
-                _, k, _ = self.store.get_provider_and_key(conv_snapshot["providerId"])
-                msg = _scrub_secret(msg, k)
-            except Exception:
-                pass
+                for member in job.members:
+                    save_member(member)
+                tail = job.content[job.split_at:]
+                if tail.strip():
+                    suffix = " (已停止)" if cancelled else " (中断)" if job.error else ""
+                    self.store.append_message(
+                        job.conversation_id, "assistant", job.friend_name, tail, job.model + suffix,
+                        job.provider_id, job.reasoning, job.usage, turn_id=job.job_id, snapshot=False,
+                        transient=bool(suffix),
+                        origin="antigravity" if not demo_mode and job.provider_id == "antigravity" else "qq_local")
+                if job.error:
+                    self.store.append_message(job.conversation_id, "assistant", "系统提示", job.error,
+                                              "API 错误", job.provider_id, error=True, turn_id=job.job_id, snapshot=False)
+                if not demo_mode and job.provider_id == "antigravity" and job.returned_antigravity_id:
+                    self.store.bind_antigravity_after_turn(job.conversation_id, job.returned_antigravity_id,
+                                                           bind_if_missing=bool(conv_snapshot.get("multiTurn", True)))
+            except Exception as exc:
+                job.error = f"保存回复失败：{exc}"
             with job.lock:
-                partial = job.content
-                partial_reasoning = job.reasoning
-                job.error = msg
-                job.status = "error"
+                job.status = "cancelled" if cancelled else "error" if job.error else "done"
                 job.finished_at = time.time()
-            if partial.strip():
-                self.store.append_message(
-                    conversation_id=job.conversation_id,
-                    role="assistant",
-                    sender=job.friend_name,
-                    content=partial,
-                    model=f"{job.model} (中断)",
-                    provider_id=job.provider_id,
-                    reasoning=partial_reasoning,
-                    origin="qq_local",
-                )
-            else:
-                self.store.append_message(
-                    conversation_id=job.conversation_id,
-                    role="assistant",
-                    sender="系统提示",
-                    content=msg,
-                    model="API 错误",
-                    provider_id=job.provider_id,
-                    error=True,
-                    origin="qq_local",
-                )
+                job.on_member = None
+
+    @staticmethod
+    def _eligible(m):
+        return (m.get("role") in ("user", "assistant") and not m.get("error") and not m.get("excludeContext")
+                and m.get("model") not in ("任务通知", "系统欢迎") and bool(str(m.get("content") or "").strip()))
+
+    def turn_context(self, cid, args, refresh=True):
+        if self.store.host == "antigravity":
+            return self.store.get_conversation_with_messages(cid, refresh, cap_bytes=0)
+        with self.store._lock:
+            conv = self.store.get_conversation_summary(cid)
+            if conv:
+                temporary = args.get("groupChat") and not conv.get("team")
+                selected = args.get("messageIds", []) if temporary else None
+                conv["messages"] = self.store.db.context(cid, MAX_HISTORY_MESSAGES, self._eligible, selected)
+            return conv
 
     def _build_history(self, conv_snapshot: dict[str, Any]) -> list[dict[str, str]]:
         valid = [
             {"role": m["role"], "content": (f'[{m["sender"]}] ' if m.get("agentId") else "") + str(m["content"])}
             for m in conv_snapshot.get("messages", [])
-            if m.get("role") in ("user", "assistant")
-            and not m.get("error")
-            and str(m.get("content") or "").strip()
+            if self._eligible(m)
         ]
         if not conv_snapshot.get("multiTurn", True):
             for item in reversed(valid):
                 if item["role"] == "user":
                     return [item]
             return []
-        return valid[-MAX_HISTORY_MESSAGES:]
+        # Do not drop the question at the start of a turn.
+        window = valid[-MAX_HISTORY_MESSAGES:]
+        first = next((i for i, row in enumerate(window) if row["role"] == "user"), 0)
+        return window[first:]
 
     def _stream_demo(self, job: StreamJob, conv_snapshot: dict[str, Any]) -> None:
         history = self._build_history(conv_snapshot)
@@ -3801,7 +4059,7 @@ class ChatJobManager:
             if not job.content.strip():
                 raise RuntimeError(f"{cfg['name']} 返回了空内容，请检查模型名与接口地址是否正确。")
 
-    def poll_job(self, job_id: str) -> dict[str, Any]:
+    def poll_job(self, job_id: str, cursor=None) -> dict[str, Any]:
         with self._lock:
             job = self._jobs.get(job_id)
         if job is None:
@@ -3812,12 +4070,23 @@ class ChatJobManager:
                 "conversationId": job.conversation_id,
                 "status": job.status,
                 "content": job.content,
-                **({"members": job.members} if job.members else {}),
+                **({"members": list(job.members)} if job.members else {}),
                 "reasoning": job.reasoning,
                 "error": job.error,
                 "usage": job.usage,
                 "model": job.model,
             }
+            data["progress"] = job.progress
+            data["participants"] = dict(job.participants)
+            if isinstance(cursor, dict):
+                # Python string offsets are opaque to clients (including for emoji).
+                data["delta"] = True
+                data["cursor"] = {}
+                for key in ("content", "reasoning", "members"):
+                    full = data.get(key, [] if key == "members" else "")
+                    offset = int(cursor.get(key, 0))
+                    data["cursor"][key] = len(full)
+                    data[key] = full[offset:]
         if data["status"] != "streaming":
             data["conversation"] = self.store.get_conversation_with_messages(
                 job.conversation_id, refresh_transcript=False
@@ -3832,14 +4101,14 @@ class ChatJobManager:
         job.cancel_event.set()
         proc_to_stop = None
         with job.lock:
-            if job.status == "streaming":
-                job.status = "cancelled"
+            job.progress = "正在停止"
             proc_to_stop = job.proc
         if proc_to_stop is not None and proc_to_stop.poll() is None:
             try:
                 proc_to_stop.terminate()
             except Exception:
                 pass
+        job.settled.wait(3)
         return self.poll_job(job_id)
 
 
@@ -3887,6 +4156,18 @@ TOOLS_DEF: list[dict[str, Any]] = [
                 }
             },
         },
+    },
+    {
+        "name": "qq_workspace", "title": "Manage topics, groups, history and memory",
+        "description": "App-only: manage local chat data.",
+        "inputSchema": {"type": "object", "required": ["action"], "properties": {
+            "action": {"type": "string", "enum": ["jobs", "context", "find", "memory", "topic", "team", "editTeam", "star", "hide"]},
+            **{k: {"type": "string"} for k in ("conversationId", "name", "query", "memory", "friendMemory",
+                "projectMemory", "projectId", "announcement", "messageId")},
+            **{k: {"type": "array", "items": {"type": "string"}} for k in ("members", "messageIds")},
+            "target": {"type": "string"}, "groupChat": {"type": "boolean"},
+            "before": {"type": "integer"}, "favorites": {"type": "boolean"}, "value": {"type": "boolean"},
+        }}, "_meta": APP_ONLY,
     },
     {
         "name": "qq_get_state",
@@ -4101,6 +4382,10 @@ TOOLS_DEF: list[dict[str, Any]] = [
                 "model": {"type": "string"},
                 "temperature": {"type": "number"},
                 "multiTurn": {"type": "boolean"},
+                "members": {"type": "array", "items": {"type": "string"}},
+                "messageIds": {"type": "array", "items": {"type": "string"}},
+                "target": {"type": "string"},
+                "requestId": {"type": "string"},
                 "groupChat": {"type": "boolean", "description": "Use DeepSeek Harness Team mode for this turn."},
             },
         },
@@ -4116,6 +4401,7 @@ TOOLS_DEF: list[dict[str, Any]] = [
             "required": ["jobId"],
             "properties": {
                 "jobId": {"type": "string"},
+                "cursor": {"type": "object"},
             },
         },
         "_meta": APP_ONLY,
@@ -4208,6 +4494,35 @@ class LocalWebBridge:
                 self.end_headers()
                 self.wfile.write(raw)
 
+            def stream_events(self, args):
+                """Token checked by do_POST. Reuse MCP cursors for reconnect and fallback."""
+                jobs = bridge.mcp_server.jobs
+                job_id = str(args.get("jobId", ""))
+                cursor = args.get("cursor") or {}
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Connection", "close")
+                self.end_headers()
+                last, progress, participants = 0, None, None
+                try:
+                    while True:
+                        packet = jobs.poll_job(job_id, cursor)
+                        done = packet["status"] != "streaming"
+                        now = time.monotonic()
+                        if (done or packet["cursor"] != cursor or packet["progress"] != progress
+                                or packet["participants"] != participants or now - last >= 8):
+                            participants = packet["participants"]
+                            data = json.dumps(packet, ensure_ascii=False)
+                            self.wfile.write(f"data: {data}\n\n".encode())
+                            self.wfile.flush()
+                            last, progress, cursor = now, packet["progress"], packet["cursor"]
+                        if done:
+                            return
+                        time.sleep(0.15)
+                except (OSError, ValueError, TypeError):
+                    return
+
             def do_POST(self) -> None:  # noqa: N802
                 parsed = urlparse(self.path)
                 if not parsed.path.startswith("/api/tool/"):
@@ -4236,6 +4551,9 @@ class LocalWebBridge:
                         raise ValueError("Request body must be a JSON object")
                 except Exception as exc:
                     self._send_json(400, {"error": str(exc)})
+                    return
+                if tool_name == "qq_poll_job" and self.headers.get("Accept") == "text/event-stream":
+                    self.stream_events(args)
                     return
                 try:
                     res = bridge.mcp_server._call_tool(tool_name, args)
@@ -4414,6 +4732,7 @@ class McpServer:
             )
             payload = {
                 "view": "qq2008",
+                "running": self.jobs.running(),
                 "selectedConversationId": selected_id,
                 "state": state,
                 "activeConversation": active_conv,
@@ -4436,8 +4755,27 @@ class McpServer:
             payload = self.store.adapter.list_workspaces()
         elif name in ("qq_host_open", "qq_codex_open") and self.store.adapter.supports_workspaces:
             payload = self.store.open_host_copy(args["projectId"], args.get("threadId"))
+        elif name == "qq_workspace":
+            action = args.get("action")
+            if action == "jobs":
+                active = {j["jobId"]: j for j in self.jobs.running()}
+                items = self.store.db.recent_jobs()
+                for item in items:
+                    if item["status"] == "streaming" and item["jobId"] not in active:
+                        item["status"] = "interrupted"
+                payload = {"items": items}
+            elif action == "context":
+                conv = self.jobs.turn_context(args["conversationId"], args, refresh=False)
+                if not conv:
+                    raise ValueError("话题不存在")
+                conv["messages"].append({"role": "user", "content": "（下一条问题）"})
+                self.store.prepare_turn(conv, args)
+                payload = {"history": self.jobs._build_history(conv)[:-1], "notes": conv.get("systemPrompt"),
+                           "delegates": conv.get("delegates", [])}
+            else:
+                payload = self.store.workspace(args)
         elif name == "qq_get_state":
-            payload = {"state": self.store.get_public_state()}
+            payload = {"state": self.store.get_public_state(), "running": self.jobs.running()}
         elif name == "qq_get_conversation":
             conv_id = str(args.get("conversationId") or "").strip()
             refresh = bool(args.get("refreshTranscript", True))
@@ -4498,7 +4836,7 @@ class McpServer:
         elif name == "qq_send_message":
             payload = self.jobs.start_send(args)
         elif name == "qq_poll_job":
-            payload = self.jobs.poll_job(str(args.get("jobId") or "").strip())
+            payload = self.jobs.poll_job(str(args.get("jobId") or "").strip(), args.get("cursor"))
         elif name == "qq_cancel_job":
             payload = self.jobs.cancel_job(str(args.get("jobId") or "").strip())
         elif name == "qq_export_conversation":

@@ -18,6 +18,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from typing import Any
 
@@ -558,7 +559,8 @@ def parse_session_transcript(path: Path) -> dict[str, Any]:
                     # Harness embeds the child's final answer in the runtime notice.
                     # Do not expose diagnostic/structured blocks as authored replies.
                     if len(blocks) >= 3 and blocks[1].strip() == "Its closing message:":
-                        body = blocks[2]
+                        closing = blocks[2:] if src.get("stopReason") == "completed" else blocks[2:3]
+                        body = "\n".join(b for b in closing if not b.startswith("Structured result: "))
                         settled = False
                     else:
                         body = str(src.get("summary") or "本次任务已结束")
@@ -572,7 +574,10 @@ def parse_session_transcript(path: Path) -> dict[str, Any]:
                 _flush_turn()
                 stamp = _ts_seconds(ts_raw)
                 nickname = agent_names.get(agent) or "代理 " + hashlib.sha256(agent.encode()).hexdigest()[:6].upper()
+                status = {"error":"失败", "aborted":"已取消", "refusal":"未接受", "max-tokens":"中断"}.get(
+                    src.get("stopReason"), "已结束" if settled else "已回复")
                 messages.append({
+                    "agentStatus": status,
                     "id": str(data.get("id") or f"dsh_member_{len(messages)}"),
                     "role": "assistant", "sender": nickname, "agentId": agent,
                     "content": body, "model": "任务通知" if settled else "群友",
@@ -603,6 +608,8 @@ def parse_session_transcript(path: Path) -> dict[str, Any]:
         if etype == "assistant/message":
             msg = data.get("message") if isinstance(data.get("message"), dict) else data
             content = msg.get("content")
+            if turn_assistant is not None:
+                _flush_turn()
             for r_txt in _extract_text_blocks(content, "reasoning"):
                 r_clean = r_txt.strip()
                 if r_clean:
@@ -631,6 +638,7 @@ def parse_session_transcript(path: Path) -> dict[str, Any]:
     final_title = title or first_user or session_id
     return {
         "sessionId": session_id,
+        "agentNames": agent_names,
         "cwd": cwd,
         "title": final_title,
         "updatedMs": max_ms,
@@ -943,24 +951,38 @@ class DeepSeekAdapter(HostAdapter):
         home = dsh_home()
         cwd = Path.home()
         saved_path = str(conv.get("hostProjectPath") or "").strip()
+        if saved_path and not Path(saved_path).is_dir():
+            raise ValueError("绑定的项目目录已失效，请重新选择项目。")
         if saved_path and Path(saved_path).is_dir():
             cwd = Path(saved_path)
         elif conv.get("hostProjectId"):
             try:
                 ws = self.list_workspaces()
                 proj = next((p for p in ws["projects"] if p["id"] == conv["hostProjectId"]), None)
-                if proj and proj.get("paths") and Path(proj["paths"][0]).is_dir():
-                    cwd = Path(proj["paths"][0])
-            except Exception:
-                pass
+            except Exception as exc:
+                raise ValueError("无法读取绑定的项目，请重新选择项目。") from exc
+            if not proj or not proj.get("paths") or not Path(proj["paths"][0]).is_dir():
+                raise ValueError("绑定的项目目录已失效，请重新选择项目。")
+            cwd = Path(proj["paths"][0])
 
         sys_prompt = str(conv.get("systemPrompt") or "").strip()
         user_text = str(history[-1].get("content") or "")
         sections: list[str] = []
         if sys_prompt:
             sections.append(f"角色设定（请遵循）：\n{sys_prompt}")
-        if job.group_chat:
-            sections.append(GROUP_REQUEST)
+        use_team = job.group_chat and getattr(job, "target", "") != "__leader__"
+        if use_team:
+            delegates = conv.get("delegates")
+            if delegates:
+                sections.append(
+                    "QQ 群聊。使用 subagent 为每位受邀好友分别委派一次。工具的 name 参数必须逐字采用 agentName，"
+                    "中文 name 仅用于显示。按职责分工，"
+                    "不要额外邀请其他人。要求他们以自己的身份向你发回结论。等待后汇总；"
+                    "无法委派时说明原因，不得代替群友发言。成员资料："
+                    + json.dumps([{k:v for k,v in d.items() if k != "friendId"} for d in delegates], ensure_ascii=False)
+                )
+            else:
+                sections.append(GROUP_REQUEST)
         if len(history) > 1:
             sections.append("以下是对话历史，仅作上下文参考：\n" + json.dumps(history[:-1], ensure_ascii=False))
         sections.append("当前用户消息：\n" + user_text if sections else user_text)
@@ -971,7 +993,7 @@ class DeepSeekAdapter(HostAdapter):
         session_id = ""
         try:
             with ExitStack() as stack:
-                if job.group_chat:
+                if use_team:
                     folder = stack.enter_context(tempfile.TemporaryDirectory(prefix="qq2008-team-"))
                     patch = Path(folder) / "team.yml"
                     patch.write_text(TEAM_PATCH, encoding="utf-8")
@@ -982,6 +1004,8 @@ class DeepSeekAdapter(HostAdapter):
                 if not session_id:
                     raise RuntimeError("DeepSeek Harness ACP 未返回 sessionId")
                 _, _, display_to_raw = _extract_acp_models(created, preferred_default=preferred)
+                names = {d["agentName"]: d for d in conv.get("delegates", [])}
+                seen = set()
                 last_scan = 0.0
                 last_version = None
 
@@ -1007,14 +1031,42 @@ class DeepSeekAdapter(HostAdapter):
                                 continue
                             members = [m for m in parsed["messages"] if m.get("agentId")]
                             with job.lock:
-                                if len(members) >= len(job.members):
-                                    job.members = members
+                                for alias in parsed["agentNames"].values():
+                                    if alias in names:
+                                        job.participants.setdefault(names[alias]["friendId"], "工作中")
+                                fresh = []
+                                for member in members:
+                                    if member["id"] not in seen:
+                                        person = names.get(member["sender"])
+                                        if person:
+                                            member.update(friendId=person["friendId"], sender=person["name"])
+                                            job.participants[person["friendId"]] = member.get("agentStatus", "已回复")
+                                        seen.add(member["id"])
+                                        fresh.append(member)
+                                if fresh and not final and len(job.content) > job.split_at:
+                                    fresh[0]["leadText"] = job.content[job.split_at:]
+                                    fresh[0]["leadName"] = job.friend_name
+                                    job.split_at = len(job.content)
+                                job.members.extend(fresh)
+                            if job.on_member:
+                                for member in fresh:
+                                    job.on_member(member)
                             last_version = version
                             return
                     except (OSError, ValueError, OverflowError, RuntimeError, subprocess.TimeoutExpired):
                         # A live transcript may still have an incomplete frame.
                         return
 
+                stop_watch = threading.Event()
+
+                def watch():
+                    # Coalesce frequent ACP chunks. Reading a compressed frame must
+                    # not block the ACP notification loop or depend on a new chunk.
+                    while not stop_watch.wait(1.1):
+                        collect_members()
+
+                watcher = threading.Thread(target=watch, daemon=True)
+                watcher.start()
                 try:
                     raw_model = _resolve_acp_model_value(job.model, display_to_raw)
                     if raw_model:
@@ -1031,7 +1083,6 @@ class DeepSeekAdapter(HostAdapter):
                         return
 
                     def _on_notify(packet: dict[str, Any]) -> None:
-                        collect_members()
                         if packet.get("method") != "session/update":
                             return
                         params = packet.get("params") or {}
@@ -1055,13 +1106,15 @@ class DeepSeekAdapter(HostAdapter):
                     res = rpc.call(
                         "session/prompt",
                         {"sessionId": session_id, "prompt": [{"type": "text", "text": prompt_text}]},
-                        timeout=300.0,
+                        timeout=900.0 if job.group_chat else 300.0,
                         on_notification=_on_notify,
                         cancel_event=job.cancel_event,
                         on_cancel=_on_cancel,
                     )
                     stop_reason = str(res.get("stopReason") or "")
                 finally:
+                    stop_watch.set()
+                    watcher.join()
                     _close_session(rpc, init_res, session_id)
                     collect_members(final=True)
                 if not job.cancel_event.is_set() and stop_reason != "cancelled" and not (job.content or job.members):
