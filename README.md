@@ -28,6 +28,7 @@
 - **经典双窗口还原**：Windows XP 宋体（`SimSun` / `Songti SC` / `Noto Serif CJK SC`）、经典 96 款怀旧头像、10 枚光泽工具栏图标与 15 款像素风 QQ 秀。
 - **统一 `HostAdapter` 架构**：自动识别宿主平台，支持将各宿主的工作区映射为 QQ 好友分组、只读复制历史会话、并优先走宿主原生免 API Key 对话通道。
 - **内置回环 Web Bridge**：对于不支持 `io.modelcontextprotocol/ui` 内嵌 iframe 的宿主（如 OpenCode TUI、DeepSeek Harness Desktop 或纯 CLI），调用 `open_qq2008` 自动拉起仅监听 `127.0.0.1` 的随机 Token 鉴权网页。
+- **DeepSeek Harness 群聊**：在聊天窗口顶部点击「发起群聊」，发送任务时邀请两位子代理参与讨论。聊天区按群友显示收到的发言、汇报和任务通知。
 - **通用 API 兼容模式**：随时可切换 Gemini 或任意 OpenAI 兼容接口（DeepSeek、Ollama、vLLM 等），也内置免 Key 的演示模式。
 - **一键程序化配置注入**：提供跨平台 [scripts/setup.py](scripts/setup.py)，自动探测本机仓库路径、Python（优先含 `httpx`）、各宿主 CLI 与 Desktop 运行时，幂等写入各宿主配置文件并自动生成 `.bak` 备份。
 
@@ -141,6 +142,10 @@ opencode mcp add --global qq2008_chat -- python -X utf8 "<仓库路径>/server/m
 ```
 
 ### DeepSeek Harness Desktop（`~/.dsh/profiles/desktop/cordis.patch.yml`）
+
+更新后请重载 `qq2008_chat` MCP 服务，或重启 Desktop，再调用 `open_qq2008`。选择 DeepSeek Harness 原生服务并关闭演示模式，点击「单聊」旁的「发起群聊」。点击按钮只切换当前对话的模式，发送时才会产生模型用量。点击「退出群聊」或刷新页面可恢复单聊，已保存的消息仍在。
+
+每次群聊发送会为本轮 ACP 进程临时开启 Harness Team 模式，请求主代理邀请两位子代理分别提出方案和复核。实际委派由 Harness 执行，可能增加用量。QQ 只显示送达当前会话的消息，优先使用 Harness 分配的名字。成员栏列出本段历史中出现过的群友。
 
 也可以直接在 Desktop 的 **Plugins → Connectors → Custom MCP servers** 中以 `stdio` 方式添加，或在 `cordis.patch.yml` 追加：
 

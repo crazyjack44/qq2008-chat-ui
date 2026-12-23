@@ -8,6 +8,7 @@ export interface HostMeta {
   supportsWorkspaces: boolean;
   supportsAntigravitySync: boolean;
   supportsTemperature: boolean;
+  supportsGroupChat?: boolean;
   loginHint: string;
   bannerHint: string;
   providerKind: ProviderKind | null;
@@ -38,6 +39,7 @@ export interface UsageInfo {
 }
 
 export interface ChatMessage {
+  agentId?: string;
   id: string;
   role: 'user' | 'assistant' | 'system';
   sender: string;
@@ -140,6 +142,7 @@ export interface QQState {
 }
 
 export interface ActiveStream {
+  members?: ChatMessage[];
   jobId: string;
   conversationId: string;
   content: string;

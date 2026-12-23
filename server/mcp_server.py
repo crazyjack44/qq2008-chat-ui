@@ -3013,6 +3013,7 @@ class QQStore:
         usage: dict[str, int] | None = None,
         error: bool = False,
         origin: str = "qq_local",
+        member: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         with self._lock:
             target = next((c for c in self._state["conversations"] if c["id"] == conversation_id), None)
@@ -3030,6 +3031,9 @@ class QQStore:
                 "providerId": provider_id,
                 "origin": origin,
             }
+            if member:
+                for key in ("agentId", "time", "timestamp"):
+                    msg[key] = member[key]
             if reasoning:
                 msg["reasoning"] = reasoning
             if usage:
@@ -3143,6 +3147,8 @@ class StreamJob:
     usage: dict[str, int] | None = None
     started_at: float = field(default_factory=time.time)
     finished_at: float | None = None
+    members: list[dict[str, Any]] = field(default_factory=list)
+    group_chat: bool = False
     returned_antigravity_id: str = ""
     proc: subprocess.Popen[str] | None = field(default=None, repr=False)
     cancel_event: threading.Event = field(default_factory=threading.Event, repr=False)
@@ -3279,6 +3285,13 @@ class ChatJobManager:
         if conv is None:
             raise ValueError(f"未找到对话: {conv_id}")
 
+        group_chat = args.get("groupChat") is True
+        if group_chat:
+            provider = args.get("providerId") or conv["providerId"]
+            if (self.store.host != "deepseek" or self.store.get_demo_mode()
+                    or self.store.get_provider_and_key(provider)[0]["kind"] != "deepseek"):
+                raise ValueError("群聊需要选择 DeepSeek Harness 原生服务并关闭演示模式。")
+
         # Persist inline splitter overrides when provided
         upd: dict[str, Any] = {"action": "update", "conversationId": conv_id}
         changed = False
@@ -3318,6 +3331,7 @@ class ChatJobManager:
             conversation_id=conv_id,
             friend_name=conv_after_user["name"],
             provider_id=provider_id,
+            group_chat=group_chat,
             model=("demo-2008" if demo_mode else model),
         )
         with self._lock:
@@ -3372,6 +3386,12 @@ class ChatJobManager:
                 returned_agy_id = job.returned_antigravity_id
 
             msg_origin = "antigravity" if (not demo_mode and job.provider_id == "antigravity") else "qq_local"
+            for member in job.members:
+                self.store.append_message(
+                    conversation_id=job.conversation_id, role="assistant",
+                    sender=member["sender"], content=member["content"], model=member["model"],
+                    provider_id=job.provider_id, member=member,
+                )
             if final_content.strip():
                 self.store.append_message(
                     conversation_id=job.conversation_id,
@@ -3433,7 +3453,7 @@ class ChatJobManager:
 
     def _build_history(self, conv_snapshot: dict[str, Any]) -> list[dict[str, str]]:
         valid = [
-            {"role": m["role"], "content": str(m["content"])}
+            {"role": m["role"], "content": (f'[{m["sender"]}] ' if m.get("agentId") else "") + str(m["content"])}
             for m in conv_snapshot.get("messages", [])
             if m.get("role") in ("user", "assistant")
             and not m.get("error")
@@ -3792,6 +3812,7 @@ class ChatJobManager:
                 "conversationId": job.conversation_id,
                 "status": job.status,
                 "content": job.content,
+                **({"members": job.members} if job.members else {}),
                 "reasoning": job.reasoning,
                 "error": job.error,
                 "usage": job.usage,
@@ -4080,6 +4101,7 @@ TOOLS_DEF: list[dict[str, Any]] = [
                 "model": {"type": "string"},
                 "temperature": {"type": "number"},
                 "multiTurn": {"type": "boolean"},
+                "groupChat": {"type": "boolean", "description": "Use DeepSeek Harness Team mode for this turn."},
             },
         },
         "_meta": APP_ONLY,

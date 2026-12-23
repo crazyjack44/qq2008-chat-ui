@@ -8,7 +8,7 @@ import { isAntigravityHost, isWorkspaceHost } from '../services/host';
 import { openImportCenter, handleSyncAntigravity } from '../services/imports';
 import { callTool } from '../services/mcp';
 import { cancelStream, handleSend } from '../services/streaming';
-import { saveDraft, state, loadedMessages, ui, getSelectedConv, getProvider, applyNewState } from '../store';
+import { saveDraft, state, loadedMessages, ui, getSelectedConv, getProvider, applyNewState, groupChatUnavailable } from '../store';
 import { playChime, showToast } from '../utils/feedback';
 import { bindTreeEvents, refreshFriendGroups } from './friends';
 import { bindModalEvents } from './modals';
@@ -137,6 +137,22 @@ export function bindEvents(render: () => void) {
         const cur = getSelectedConv();
         ui.activeModal = { type: 'conversation', mode: 'create', projectId: cur?.projectId || state!.projects[0]?.id };
         render();
+      } else if (action === 'start-group' || action === 'leave-group') {
+        const cur = getSelectedConv();
+        if (!cur) return;
+        if (ui.pendingSend?.id === cur.id || ui.activeStream?.conversationId === cur.id) {
+          showToast('请先等待本轮结束或停止生成。');
+          return;
+        }
+        if (action === 'start-group') {
+          const reason = groupChatUnavailable(cur);
+          if (reason) return showToast(reason);
+          ui.groupChats.add(cur.id);
+        } else {
+          ui.groupChats.delete(cur.id);
+        }
+        render();
+        document.getElementById('qq-composer')?.focus();
       } else if (action === 'edit-current-conv') {
         const cur = getSelectedConv();
         if (cur) {

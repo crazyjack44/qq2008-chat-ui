@@ -24,6 +24,7 @@ export const ui = {
   testingProvider: false,
   syncingAgy: false,
   drafts: new Map<string, { text: string; start: number; end: number }>(),
+  groupChats: new Set<string>(),
   pendingSend: null as { id: string; controller: AbortController } | null,
   autoScroll: true,
   scanLoading: false,
@@ -82,6 +83,13 @@ export function getProvider(providerId: string): ProviderConfig | undefined {
   return state?.settings.providers.find((p) => p.id === providerId) || state?.settings.providers[0];
 }
 
+export function groupChatUnavailable(conv: Conversation): string {
+  if (!state?.hostMeta?.supportsGroupChat) return '请重启 DeepSeek Harness 的 QQ2008 MCP 服务，再重新打开 QQ2008。';
+  if (state.settings.demoMode) return '请先在系统设置中关闭离线演示模式。';
+  if (getProvider(conv.providerId)?.kind !== 'deepseek') return '请先在输入框上方选择 DeepSeek Harness 原生服务。';
+  return '';
+}
+
 export function getApiStatusMeta(): { cls: string; label: string; ready: boolean } {
   if (!state) return { cls: 'warn', label: '连接中', ready: false };
   if (state.settings.demoMode) return { cls: 'demo', label: '演示模式', ready: true };
@@ -130,8 +138,11 @@ export function statusLabel(s: UserStatus): string {
 export function applyNewState(newState: QQState) {
   state = newState;
   const ids = new Set(state.conversations.map(c => c.id));
-  for (const cache of [ui.drafts, loadedMessages]) {
+  for (const cache of [ui.drafts, loadedMessages, ui.groupChats]) {
     for (const id of cache.keys()) if (!ids.has(id)) cache.delete(id);
+  }
+  for (const conv of state.conversations) {
+    if (ui.groupChats.has(conv.id) && groupChatUnavailable(conv)) ui.groupChats.delete(conv.id);
   }
   if (!ui.selectedConvId || !state.conversations.some((c) => c.id === ui.selectedConvId)) {
     ui.selectedConvId = state.conversations[0]?.id || null;

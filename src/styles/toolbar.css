@@ -57,6 +57,37 @@
   z-index: 2;
 }
 
+.qq-chat-tab.qq-group-tab {
+  color: #073f71;
+  font-weight: bold;
+  border-color: #3a89c4;
+  background: linear-gradient(#fffde2, #ffd877);
+}
+.qq-group-tab:hover, .qq-group-tab.active {
+  background: linear-gradient(#fff, #e6f5ff);
+}
+.qq-group-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 8px;
+  color: #104577;
+  background: linear-gradient(#f7fcff, #dbf0ff);
+  border-bottom: 1px solid #95bfdd;
+}
+.qq-group-bar button {
+  white-space: nowrap;
+  color: #075897;
+  background: none;
+  border: 0;
+  text-decoration: underline;
+}
+.qq-group-bar button:disabled, .qq-group-tab:disabled {
+  opacity: .65;
+  cursor: default;
+}
+
 /* Glossy Action Toolbar (1:1 QQ 2008 5-icon glass bar) */
 .qq-chat-toolbar {
   flex-shrink: 0;

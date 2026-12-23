@@ -6,6 +6,12 @@ import type { ChatMessage, Conversation } from '../types';
 const PAGE_SIZE = 100;
 const rows = new WeakMap<HTMLElement, ChatMessage>();
 
+function memberColor(id: string) {
+  let hash = 0;
+  for (const c of id) hash = (hash * 31 + c.charCodeAt(0)) >>> 0;
+  return 'hsl(' + hash % 360 + ', 65%, 32%)';
+}
+
 function messageHtml(m: ChatMessage): string {
   const isUser = m.role === 'user';
   const senderCls = m.error ? 'error' : isUser ? 'user' : 'assistant';
@@ -37,7 +43,7 @@ function messageHtml(m: ChatMessage): string {
 
   return `<div class="qq-msg-item">
     <div class="qq-msg-header">
-      <span class="qq-msg-sender ${senderCls}">${escapeHtml(m.sender)}</span>
+      <span class="qq-msg-sender ${senderCls}" ${m.agentId ? `style="color:${memberColor(m.agentId)}"` : ''}>${escapeHtml(m.sender)}</span>
       <span class="qq-msg-time">${escapeHtml(m.time)}</span>
       ${modelTag}${usageTag}
       <button type="button" class="qq-msg-copy" data-copy-text="${escapeHtml(m.content)}">复制</button>
@@ -48,7 +54,7 @@ function messageHtml(m: ChatMessage): string {
 }
 
 function sameMessage(a: ChatMessage | undefined, b: ChatMessage) {
-  return a === b || !!a && a.id === b.id && a.content === b.content && a.sender === b.sender &&
+  return a === b || !!a && a.agentId === b.agentId && a.id === b.id && a.content === b.content && a.sender === b.sender &&
     a.role === b.role && a.time === b.time && a.reasoning === b.reasoning && a.model === b.model &&
     a.error === b.error && a.usage?.totalTokens === b.usage?.totalTokens;
 }
@@ -106,9 +112,11 @@ export function mountMessages(conv: Conversation, previous: HTMLElement | null) 
     placeholder.dataset.convId = conv.id;
     placeholder.dataset.limit = String(PAGE_SIZE);
     placeholder.innerHTML = `
+      <div class="qq-roster" hidden></div>
       <button type="button" data-older class="qq-xp-btn" hidden></button>
       <div class="qq-history"></div>
       <div class="qq-notices"></div>
+      <div class="qq-relays"></div>
       <div class="qq-live"></div>`;
     ui.autoScroll = true;
   }
@@ -144,6 +152,24 @@ export function patchStream() {
   const live = box?.querySelector<HTMLElement>('.qq-live');
   if (!box || !live) return;
   const stream = ui.activeStream;
+  const conv = getSelectedConv();
+  const members = stream && stream.conversationId === box.dataset.convId ? stream.members ?? [] : [];
+  const relays = box.querySelector<HTMLElement>('.qq-relays');
+  const roster = box.querySelector<HTMLElement>('.qq-roster');
+  if (conv && relays && roster) {
+    const key = JSON.stringify(members);
+    if (relays.dataset.key !== key || !stream) {
+      relays.dataset.key = key;
+      relays.innerHTML = members.map(messageHtml).join('');
+      const names = new Map<string, string>();
+      for (const m of [...getMessages(conv), ...members]) {
+        if (m.agentId) names.set(m.agentId, m.sender);
+      }
+      roster.hidden = !names.size;
+      roster.innerHTML = names.size ? '参与过的群友 · ' + Array.from(names, ([id, name]) =>
+        `<span style="color:${memberColor(id)}">${escapeHtml(name)}</span>`).join(' ') : '';
+    }
+  }
   if (!stream || box.dataset.convId !== stream.conversationId) {
     live.replaceChildren();
     delete live.dataset.job;

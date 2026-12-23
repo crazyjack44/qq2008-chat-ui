@@ -7,6 +7,7 @@ Never reads `.credentials.yaml`, auth tokens, or API secrets.
 """
 from __future__ import annotations
 
+from contextlib import ExitStack
 from datetime import datetime
 import hashlib
 import json
@@ -16,6 +17,8 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
+import time
 from typing import Any
 
 from . import HostAdapter, path_basename
@@ -24,6 +27,14 @@ from .acp_client import acp_session, extract_acp_text
 SYS_REMINDER_RE = re.compile(r"<system-reminder\b[^>]*>.*?</system-reminder>", re.S | re.I)
 SAFE_SESSION_ID_RE = re.compile(r"^[A-Za-z0-9_-]{8,80}$")
 _FLAGS = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+# Only the ACP process for this turn sees the override. Leave both user profiles intact.
+TEAM_PATCH = "- id: agent-team\n  config:\n    defaultEnabled: true\n    maxTasks: 256\n"
+GROUP_REQUEST = (
+    "本轮是 QQ 群聊。请用 Harness 的 subagent 工具并行邀请两位子代理，分别提出方案、独立复核。"
+    "让每位子代理简短地向你发回自己的结论，不再委派。等待双方回复后，由你汇总。"
+    "如果无法调用子代理，请说明原因，不要代替群友发言。"
+)
 _DSH_BIN_REL = Path("dsh") / "node_modules" / "@deepseek-ai" / "dsh" / "lib" / "bin.js"
 
 
@@ -484,6 +495,7 @@ def parse_session_transcript(path: Path) -> dict[str, Any]:
         pass
 
     messages: list[dict[str, Any]] = []
+    agent_names: dict[str, str] = {}
     turn_reasoning: list[str] = []
     turn_assistant: dict[str, Any] | None = None
 
@@ -526,8 +538,47 @@ def parse_session_transcript(path: Path) -> dict[str, Any]:
                 title = t_val.strip()
             continue
 
+        if etype == "subagent/catalog":
+            child, name = data.get("childId"), data.get("name")
+            if isinstance(child, str) and isinstance(name, str) and name.strip():
+                agent_names[child] = name.strip()
+            continue
+
         if etype == "user/message":
             src = data.get("source")
+            if isinstance(src, dict) and src.get("kind") in (
+                "agent-message", "subagent-report", "subagent-settled"
+            ):
+                agent = src.get("senderSessionId")
+                if not isinstance(agent, str) or not agent.strip() or agent == session_id:
+                    continue
+                settled = src["kind"] == "subagent-settled"
+                blocks = _extract_text_blocks(data.get("content"), "text")
+                if settled:
+                    # Harness embeds the child's final answer in the runtime notice.
+                    # Do not expose diagnostic/structured blocks as authored replies.
+                    if len(blocks) >= 3 and blocks[1].strip() == "Its closing message:":
+                        body = blocks[2]
+                        settled = False
+                    else:
+                        body = str(src.get("summary") or "本次任务已结束")
+                else:
+                    if blocks and re.fullmatch(r"Agent .+ sent a message:\s*", blocks[0]):
+                        blocks = blocks[1:]
+                    body = "\n".join(blocks)
+                body = SYS_REMINDER_RE.sub("", body).strip()
+                if not body:
+                    continue
+                _flush_turn()
+                stamp = _ts_seconds(ts_raw)
+                nickname = agent_names.get(agent) or "代理 " + hashlib.sha256(agent.encode()).hexdigest()[:6].upper()
+                messages.append({
+                    "id": str(data.get("id") or f"dsh_member_{len(messages)}"),
+                    "role": "assistant", "sender": nickname, "agentId": agent,
+                    "content": body, "model": "任务通知" if settled else "群友",
+                    "time": _fmt_time(stamp), "timestamp": stamp, "origin": "deepseek",
+                })
+                continue
             if not (isinstance(src, dict) and src.get("kind") == "user"):
                 continue
             raw_text = "\n".join(_extract_text_blocks(data.get("content"), "text"))
@@ -827,6 +878,9 @@ class DeepSeekAdapter(HostAdapter):
         "已连接 DeepSeek Harness。在左侧「QQ 好友」展开工作区，选择历史对话继续聊天。"
     )
 
+    def capabilities(self) -> dict[str, Any]:
+        return {**super().capabilities(), "supportsGroupChat": True}
+
     def provider(self) -> dict[str, Any]:
         preferred = _read_desktop_default_model(dsh_home())
         try:
@@ -905,6 +959,8 @@ class DeepSeekAdapter(HostAdapter):
         sections: list[str] = []
         if sys_prompt:
             sections.append(f"角色设定（请遵循）：\n{sys_prompt}")
+        if job.group_chat:
+            sections.append(GROUP_REQUEST)
         if len(history) > 1:
             sections.append("以下是对话历史，仅作上下文参考：\n" + json.dumps(history[:-1], ensure_ascii=False))
         sections.append("当前用户消息：\n" + user_text if sections else user_text)
@@ -914,12 +970,51 @@ class DeepSeekAdapter(HostAdapter):
         preferred = _read_desktop_default_model(home)
         session_id = ""
         try:
-            with acp_session(cmd, cwd=cwd, env=env, job=job, init_timeout=20.0) as (rpc, init_res):
+            with ExitStack() as stack:
+                if job.group_chat:
+                    folder = stack.enter_context(tempfile.TemporaryDirectory(prefix="qq2008-team-"))
+                    patch = Path(folder) / "team.yml"
+                    patch.write_text(TEAM_PATCH, encoding="utf-8")
+                    cmd = [*cmd, "--patch", str(patch)]
+                rpc, init_res = stack.enter_context(acp_session(cmd, cwd=cwd, env=env, job=job, init_timeout=20.0))
                 created = rpc.call("session/new", {"cwd": str(cwd), "mcpServers": []}, timeout=30.0)
                 session_id = str(created.get("sessionId") or "").strip()
                 if not session_id:
                     raise RuntimeError("DeepSeek Harness ACP 未返回 sessionId")
                 _, _, display_to_raw = _extract_acp_models(created, preferred_default=preferred)
+                last_scan = 0.0
+                last_version = None
+
+                def collect_members(final: bool = False) -> None:
+                    nonlocal last_scan, last_version
+                    if not SAFE_SESSION_ID_RE.fullmatch(session_id):
+                        return
+                    now = time.monotonic()
+                    if not final and now - last_scan < 1:
+                        return
+                    last_scan = now
+                    try:
+                        for folder in (home / "sessions").glob(f"*/{session_id}"):
+                            path = _find_transcript_file(folder)
+                            if not path:
+                                continue
+                            stat = path.stat()
+                            version = (stat.st_mtime_ns, stat.st_size)
+                            if version == last_version and not final:
+                                return
+                            parsed = parse_session_transcript(path)
+                            if parsed["sessionId"] != session_id:
+                                continue
+                            members = [m for m in parsed["messages"] if m.get("agentId")]
+                            with job.lock:
+                                if len(members) >= len(job.members):
+                                    job.members = members
+                            last_version = version
+                            return
+                    except (OSError, ValueError, OverflowError, RuntimeError, subprocess.TimeoutExpired):
+                        # A live transcript may still have an incomplete frame.
+                        return
+
                 try:
                     raw_model = _resolve_acp_model_value(job.model, display_to_raw)
                     if raw_model:
@@ -936,6 +1031,7 @@ class DeepSeekAdapter(HostAdapter):
                         return
 
                     def _on_notify(packet: dict[str, Any]) -> None:
+                        collect_members()
                         if packet.get("method") != "session/update":
                             return
                         params = packet.get("params") or {}
@@ -965,10 +1061,11 @@ class DeepSeekAdapter(HostAdapter):
                         on_cancel=_on_cancel,
                     )
                     stop_reason = str(res.get("stopReason") or "")
-                    if not job.cancel_event.is_set() and stop_reason != "cancelled" and not job.content:
-                        raise RuntimeError("DeepSeek Harness 未返回回复内容")
                 finally:
                     _close_session(rpc, init_res, session_id)
+                    collect_members(final=True)
+                if not job.cancel_event.is_set() and stop_reason != "cancelled" and not (job.content or job.members):
+                    raise RuntimeError("DeepSeek Harness 未返回回复内容")
         finally:
             if session_id:
                 _cleanup_ephemeral_session(home, session_id)

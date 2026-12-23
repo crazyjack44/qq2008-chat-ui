@@ -400,3 +400,16 @@
 .qq-notices { display: contents; }
 .qq-messages [data-older]:not([hidden]) { display: block; margin: 0 auto 12px; }
 .qq-stream-status { color: #974c00; margin: 6px 0; }
+
+.qq-roster {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: 4px 8px;
+  background: #edf7ff;
+  border-bottom: 1px solid #b7d6ef;
+  color: #30577b;
+  white-space: nowrap;
+  overflow-x: auto;
+}
+.qq-roster span { margin-left: 8px; font-weight: bold; }

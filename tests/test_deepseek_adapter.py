@@ -288,6 +288,70 @@ class DeepSeekAdapterTests(unittest.TestCase):
             if server._web_bridge is not None:
                 server._web_bridge.stop()
 
+    def test_group_send_enables_team_for_one_turn_and_saves_real_replies(self):
+        launches, prompts, patches = [], [], []
+        folder = self.dsh_home / "sessions" / "test" / "group-session-1"
+
+        class FakeRpc:
+            def call(self, method, params, **kwargs):
+                if method == "session/new":
+                    return {"sessionId": folder.name}
+                if method == "session/prompt":
+                    prompts.append(params["prompt"][0]["text"])
+                    if len(prompts) == 1:
+                        folder.mkdir(parents=True)
+                        events = [
+                            {"type": "subagent/catalog", "data": {"childId": "a", "name": "Alice"}},
+                            {"type": "subagent/catalog", "data": {"childId": "b", "name": "Bob"}},
+                            {"type": "user/message", "data": {
+                                "source": {"kind": "agent-message", "senderSessionId": "a"},
+                                "content": ["Agent Alice sent a message: ", "建议 A"],
+                            }},
+                            {"type": "user/message", "data": {
+                                "source": {"kind": "subagent-settled", "senderSessionId": "b", "summary": "finished"},
+                                "content": ["finished", "Its closing message:", "建议 B", "diagnostic"],
+                            }},
+                        ]
+                        (folder / "session.jsonl").write_text("\n".join(map(json.dumps, events)), "utf8")
+                    kwargs["on_notification"]({"method": "session/update", "params": {"update": {
+                        "sessionUpdate": "agent_message_chunk", "content": "汇总",
+                    }}})
+                return {}
+
+        def session(cmd, **kwargs):
+            launches.append(cmd)
+            if "--patch" in cmd:
+                path = Path(cmd[-1])
+                patches.append(path)
+                self.assertIn("defaultEnabled: true", path.read_text("utf8"))
+            return nullcontext((FakeRpc(), {}))
+
+        with patch.object(dsh, "dsh_home", return_value=self.dsh_home), \
+             patch.object(dsh, "acp_launch", return_value=(["dsh", "--profile", "acp"], {})), \
+             patch.object(dsh, "_probe_acp_models", return_value=(["flash"], "flash", "")), \
+             patch.object(dsh, "acp_session", side_effect=session), \
+             patch.object(mcp.threading.Thread, "start", lambda thread: thread.run()):
+            store = mcp.QQStore(self.tmp_path / "qq", forced_host="deepseek")
+            store.configure_host({})
+            jobs = mcp.ChatJobManager(store)
+            state = store.get_public_state()
+            self.assertTrue(state["hostMeta"]["supportsGroupChat"])
+            args = {"conversationId": state["conversations"][0]["id"], "providerId": "deepseek",
+                    "model": "flash", "content": "讨论"}
+            with self.assertRaisesRegex(ValueError, "DeepSeek Harness"):
+                jobs.start_send({**args, "providerId": "gemini", "groupChat": True})
+            result = jobs.poll_job(jobs.start_send({**args, "groupChat": True})["jobId"])
+            self.assertEqual(result["status"], "done", result.get("error"))
+            self.assertEqual(len(patches), 1)
+            self.assertFalse(patches[0].exists())
+            self.assertIn(dsh.GROUP_REQUEST, prompts[0])
+            rows = result["conversation"]["messages"][-4:]
+            self.assertEqual([m["content"] for m in rows], ["讨论", "建议 A", "建议 B", "汇总"])
+            self.assertEqual([m["sender"] for m in rows[1:3]], ["Alice", "Bob"])
+            jobs.start_send(args)
+            self.assertNotIn("--patch", launches[1])
+            self.assertNotIn(dsh.GROUP_REQUEST, prompts[1])
+
     def test_stream_sets_compact_model_closes_and_cleans_ephemeral_session(self):
         calls = []
         eph_id = "eph-session-9999"
@@ -296,6 +360,21 @@ class DeepSeekAdapterTests(unittest.TestCase):
         real_dir = self.dsh_home / "sessions" / "--C-demo-workspace--" / "session-real-1234"
         eph_dir.mkdir(parents=True, exist_ok=True)
         eph_pc.write_text("{}", encoding="utf-8")
+
+        events = [
+            {"type": "user/message", "data": {
+                "source": {"kind": kind, "senderSessionId": sender, "summary": "finished"},
+                "content": [{"type": "text", "text": text}],
+            }}
+            for kind, sender, text in [
+                ("agent-message", "one", "hello"),
+                ("subagent-report", "two", "report"),
+                ("runtime-context", "other", "hidden"),
+                ("agent-message", eph_id, "self"),
+                ("subagent-settled", "one", "diagnostic"),
+            ]
+        ]
+        (eph_dir / "session.jsonl").write_text("\n".join(map(json.dumps, events)), "utf8")
 
         class FakeRpc:
             def call(self, method, params=None, timeout=30, on_notification=None, cancel_event=None, on_cancel=None):
@@ -327,6 +406,9 @@ class DeepSeekAdapterTests(unittest.TestCase):
             job = mcp.StreamJob("j1", "c1", "DeepSeek Harness", "deepseek", "deepseek-account/deepseek-flash")
             dsh.DeepSeekAdapter().stream(job, {"systemPrompt": "hi"}, [{"role": "user", "content": "ping"}])
 
+        self.assertEqual([m["content"] for m in job.members], ["hello", "report", "finished"])
+        self.assertEqual(job.members[0]["sender"], job.members[2]["sender"])
+        self.assertNotEqual(job.members[0]["sender"], job.members[1]["sender"])
         self.assertEqual(job.reasoning, "thinking...")
         self.assertEqual(job.content, "你好")
         self.assertEqual([c[0] for c in calls], ["session/new", "session/set_config_option", "session/prompt", "session/close"])

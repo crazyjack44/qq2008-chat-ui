@@ -49,6 +49,9 @@ export function render() {
   const tempVal = conv ? conv.temperature : 0.7;
   const tempPreset = tempVal <= 0.35 ? '0.2' : tempVal >= 0.85 ? '1.0' : '0.7';
   const isThisStreaming = Boolean(conv && ui.activeStream && ui.activeStream.conversationId === conv.id);
+  const showGroupButton = meta.id === 'deepseek' && !!conv;
+  const groupChat = showGroupButton && ui.groupChats.has(conv.id);
+  const modeLocked = isThisStreaming || ui.pendingSend?.id === conv?.id;
   const sendHintText = state.settings.sendKey === 'enter'
     ? '按 Enter 键发送消息，Shift+Enter 换行'
     : '按 Ctrl+Enter 键发送消息';
@@ -183,7 +186,7 @@ export function render() {
                 ? `<img class="qq-title-avatar" src="${escapeHtml(resolveImg(conv.avatar, 'avatar_friend_1'))}" alt="" />`
                 : `<span class="qq-title-icon">${ICONS.penguin}</span>`
             }
-            <span class="qq-title-text">${conv ? `与 ${escapeHtml(conv.name)} 聊天中` : 'QQ 2008 聊天窗口'}</span>
+            <span class="qq-title-text">${groupChat ? `群聊 · 主代理 ${escapeHtml(conv.name)}` : conv ? `与 ${escapeHtml(conv.name)} 聊天中` : 'QQ 2008 聊天窗口'}</span>
           </div>
           <div class="qq-win-btns">
             <button type="button" class="qq-win-btn" title="显示/隐藏右侧栏" data-action="toggle-show">_</button>
@@ -193,7 +196,10 @@ export function render() {
         </div>
 
         <div class="qq-chat-tabs">
-          <button type="button" class="qq-chat-tab active">聊天</button>
+          <button type="button" class="qq-chat-tab${groupChat ? '' : ' active'}"${groupChat ? ' data-action="leave-group"' : ''}>${showGroupButton ? '单聊' : '聊天'}</button>
+          ${showGroupButton ? `<button type="button" class="qq-chat-tab qq-group-tab${groupChat ? ' active' : ''}"
+            data-action="start-group" aria-pressed="${groupChat}"${modeLocked ? ' disabled' : ''}
+            title="使用 DeepSeek Harness 智能体团队，发送时邀请两位子代理">${groupChat ? '群聊中' : '发起群聊'}</button>` : ''}
           <button type="button" class="qq-chat-tab" data-action="edit-current-conv">角色设定</button>
           <button type="button" class="qq-chat-tab" data-action="open-upgrade">模型升级</button>
           <button type="button" class="qq-chat-tab" data-action="open-settings">系统设置</button>
@@ -259,11 +265,15 @@ export function render() {
             ${
               conv
                 ? `
+            ${groupChat ? `<div class="qq-group-bar" role="status">
+              <span>${isThisStreaming ? '群聊 · 正在等待代理回复' : '群聊 · 每次发送邀请 2 位子代理，可能增加用量'}</span>
+              <button type="button" data-action="leave-group"${modeLocked ? ' disabled' : ''}>退出群聊</button>
+            </div>` : `
             <div class="qq-sig-bar" data-action="edit-current-conv" title="点击编辑好友信息与签名">
               <img class="qq-sig-avatar" src="${escapeHtml(resolveImg(conv.avatar, 'avatar_friend_1'))}" alt="" />
               <span class="qq-sig-name">${escapeHtml(conv.name)} :</span>
               <span class="qq-sig-text">${escapeHtml(conv.signature || '点击设置个性签名')}</span>
-            </div>
+            </div>`}
 
             <div class="qq-messages font-${escapeHtml(state.settings.fontSize)}" id="qq-messages"></div>
 
@@ -316,7 +326,7 @@ export function render() {
             </div>
 
             <div class="qq-composer-wrap">
-              <textarea id="qq-composer" data-conv-id="${escapeHtml(conv.id)}"${ui.pendingSend?.id === conv.id ? " readonly" : ""} class="qq-composer" placeholder="在这里输入你想发送的消息..."></textarea>
+              <textarea id="qq-composer" data-conv-id="${escapeHtml(conv.id)}"${ui.pendingSend?.id === conv.id ? " readonly" : ""} class="qq-composer" placeholder="${groupChat ? '输入群聊任务，例如：请大家讨论两个方案的优缺点' : '在这里输入你想发送的消息...'}"></textarea>
             </div>
 
             <div class="qq-chat-footer">

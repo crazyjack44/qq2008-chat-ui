@@ -5,6 +5,7 @@ import { callTool } from './mcp';
 import type { ActiveStream, Conversation } from '../types';
 
 interface Snapshot {
+  members?: ActiveStream["members"];
   jobId: string;
   conversationId: string;
   status: 'streaming' | 'done' | 'error' | 'cancelled';
@@ -43,7 +44,12 @@ function finish(stream: ActiveStream, result: Pick<Snapshot, 'conversation' | 's
     }];
     updateConvSummary({ ...conv, ...result.conversation, messages, messageCount: messages.length });
   }
-  if (result.status === 'done') playChime();
+  if (result.status === 'done') {
+    playChime();
+    if (ui.groupChats.has(stream.conversationId) && !stream.members?.length) {
+      showToast('本轮未收到子代理消息。');
+    }
+  }
   if (result.status === 'error') showToast(result.error || '生成失败');
 }
 
@@ -84,7 +90,8 @@ function startPolling(render: () => void, stream: ActiveStream) {
     failures = 0;
     const content = data.content ?? stream.content;
     const reasoning = data.reasoning ?? stream.reasoning;
-    const changed = stream.content !== content || stream.reasoning !== reasoning || stream.error !== (data.error ?? null);
+    const changed = stream.members?.length !== data.members?.length || stream.content !== content || stream.reasoning !== reasoning || stream.error !== (data.error ?? null);
+    stream.members = data.members;
     stream.content = content;
     stream.reasoning = reasoning;
     stream.error = data.error ?? null;
@@ -165,6 +172,7 @@ export async function handleSend(render: () => void) {
       model: conv.model,
       temperature: conv.temperature,
       multiTurn: conv.multiTurn,
+      ...(ui.groupChats.has(conv.id) ? { groupChat: true } : {}),
     }, { signal: controller.signal });
     if (controller.signal.aborted) return;
     if (!res.jobId || res.conversation?.id !== conv.id) throw new Error('发送响应无效');

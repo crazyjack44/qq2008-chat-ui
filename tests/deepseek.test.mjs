@@ -2,6 +2,66 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { launch, flush, message } from './harness.mjs';
 
+function nativeState(_, { state }) {
+  state.host = 'deepseek';
+  state.hostMeta = { id: 'deepseek', supportsGroupChat: true };
+  state.settings.providers.unshift({ ...state.settings.providers[0], kind: 'deepseek', name: 'DeepSeek Harness', id: 'deepseek' });
+  for (const conv of state.conversations) conv.providerId = 'deepseek';
+  return { state };
+}
+
+test('发起群聊保留草稿，只在当前对话发送时请求团队，退出后恢复单聊', async t => {
+  const peer = { ...message('我的建议', 'peer'), sender: '审阅员', agentId: 'child-1' };
+  const { $, w, click, input, calls } = await launch(t, {
+    qq_get_state: nativeState,
+    qq_send_message: (_, { conversation }) => ({ jobId: 'j', conversation: conversation('A') }),
+    qq_poll_job: (_, { conversation }) => ({
+      jobId: 'j', conversationId: 'A', status: 'done', conversation: conversation('A', [peer]),
+    }),
+  });
+  input('#qq-composer', '请大家讨论');
+  assert.equal($('.qq-group-tab').textContent, '发起群聊');
+  click('.qq-group-tab');
+  assert.equal($('#qq-composer').value, '请大家讨论');
+  assert.equal(w.document.activeElement, $('#qq-composer'));
+  assert.match($('.qq-group-bar').textContent, /2 位子代理/);
+  assert.ok(!calls.some(c => c.name === 'qq_send_message'));
+  click('[data-select-conv="B"]');
+  await flush();
+  assert.equal($('.qq-group-bar'), null);
+  click('[data-select-conv="A"]');
+  await flush();
+  assert.equal($('.qq-group-tab').getAttribute('aria-pressed'), 'true');
+  click('#btn-send-msg');
+  await flush();
+  const sent = () => calls.filter(c => c.name === 'qq_send_message').map(c => c.args);
+  assert.equal(sent()[0].groupChat, true);
+  assert.equal(sent()[0].content, '请大家讨论');
+  assert.match($('.qq-roster').textContent, /审阅员/);
+  assert.equal($('.qq-history .qq-msg-body').textContent, '我的建议');
+  click('.qq-group-bar [data-action=leave-group]');
+  assert.equal($('.qq-group-bar'), null);
+  input('#qq-composer', '继续');
+  click('#btn-send-msg');
+  await flush();
+  assert.ok(!('groupChat' in sent()[1]));
+});
+
+test('旧版服务显示重启提示，其它宿主不显示群聊入口', async t => {
+  const old = await launch(t, {
+    qq_get_state: (...args) => {
+      const result = nativeState(...args);
+      delete result.state.hostMeta.supportsGroupChat;
+      return result;
+    },
+  });
+  old.click('.qq-group-tab');
+  assert.match(old.$('#qq-toast-el').textContent, /重启/);
+  assert.equal(old.$('.qq-group-bar'), null);
+  const generic = await launch(t);
+  assert.equal(generic.$('.qq-group-tab'), null);
+});
+
 test('DeepSeek Harness 宿主展示工作区、原生状态徽章、隐藏温度与 Antigravity 同步', async t => {
   const { $, w, click, calls } = await launch(t, {
     qq_get_state: (_, { state }) => {
